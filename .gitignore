@@ -1,0 +1,6 @@
+build/
+vibesim
+vibesim-asan
+vibesim-debug
+vibesim.ini
+*.o

@@ -1,0 +1,48 @@
+vsim 1
+main main
+circuit main
+c Text 6 4 0 label=Half%20adder
+c Input%20Pin 10 10 0 value=1 label=A
+c Input%20Pin 10 16 0 label=B
+c XOR 24 11 0
+c AND 24 19 0
+c Output%20Pin 30 11 0 label=Sum
+c LED 30 19 0 label=Carry
+c Text 6 25 0 label=Counter%20+%20display
+c Clock 10 32 0
+c Counter 16 28 0 width=4 value=f
+c Hex%20Digit%20Display 28 24 0
+c LED 22 31 0 color=ffb020ff label=carry
+c Text 40 4 0 label=8-bit%20adder
+c Input%20Pin 44 10 0 width=8 value=2a label=X
+c Input%20Pin 44 14 0 width=8 value=17 label=Y
+c Adder 56 12 0
+c Output%20Pin 62 12 0 width=8 label=X+Y
+c LED 54 18 0 label=carry
+w 10 10 20 10
+w 14 10 14 18
+w 14 18 20 18
+w 10 16 17 16
+w 17 12 17 16
+w 17 16 17 20
+w 17 12 20 12
+w 17 20 20 20
+w 24 11 30 11
+w 24 19 30 19
+w 10 32 13 32
+w 13 32 13 35
+w 13 35 16 35
+w 21 29 26 29
+w 26 29 26 34
+w 26 34 30 34
+w 30 31 30 34
+w 21 31 22 31
+w 44 10 48 10
+w 48 10 48 11
+w 48 11 52 11
+w 44 14 48 14
+w 48 13 48 14
+w 48 13 52 13
+w 56 12 62 12
+w 54 14 54 18
+end
