@@ -261,11 +261,56 @@ static void test_subcircuit_editing() {
     CHECK(ed.proj.circuits.size() == 2 && ed.proj.circuits[0].name == "and2" && ed.proj.circuits[1].comps.size() == 1, "redo all");
 }
 
+static int wire_length(const Circuit& c) {
+    int n = 0;
+    for (auto& w : c.wires) n += (w.b.x - w.a.x) + (w.b.y - w.a.y);
+    return n;
+}
+
+static void test_tidy() {
+    // AND circuit wired with silly detours and a stray overlap, plus a fan-out net
+    Editor ed;
+    place(ed, CompType::PinIn, 0, 9);    // 0
+    place(ed, CompType::PinIn, 0, 11);   // 1
+    place(ed, CompType::And, 10, 10);    // 2
+    place(ed, CompType::PinOut, 16, 10); // 3
+    place(ed, CompType::LED, 16, 20);    // 4: also driven by the AND
+    auto& w = ed.circ().wires;
+    auto add = [&](int x0, int y0, int x1, int y1) { w.push_back(Wire::make({x0, y0}, {x1, y1})); };
+    add(0, 9, 0, 2); add(0, 2, 3, 2); add(3, 2, 3, 9); add(3, 9, 6, 9);           // detour up
+    add(0, 11, 0, 25); add(0, 25, 4, 25); add(4, 25, 4, 11); add(4, 11, 6, 11);  // detour down (crosses nothing)
+    add(10, 10, 12, 10); add(12, 10, 12, 30); add(12, 30, 16, 30); add(16, 30, 16, 20); // output to LED, long way
+    add(12, 10, 16, 10);
+    ed.touch();
+    CHECK(and_works(ed.proj), "messy circuit works before tidy");
+    const int before = wire_length(ed.circ());
+    ed.sel.clear();
+    const int nets = ed.tidy_wires();
+    CHECK(nets == 3, "tidied {} nets ({})", nets, ed.status);
+    CHECK(and_works(ed.proj), "still works after tidy");
+    CHECK(wire_length(ed.circ()) < before, "shorter: {} -> {}", before, wire_length(ed.circ()));
+    CHECK(all_orthogonal(ed.circ()) && wires_avoid_bodies(ed.proj, ed.circ()), "clean geometry");
+    {
+        Sim s(ed.proj);
+        s.set(0, 1); s.set(1, 1);
+        CHECK(s.get(4) == Value::known(1, 1), "fan-out branch to the LED kept");
+    }
+    ed.undo();
+    CHECK(wire_length(ed.circ()) == before, "tidy is one undo step");
+
+    // selection scope: only the selected net changes
+    click(ed, at(-1, 9)); // select pin A -> its net only
+    ed.tidy_wires();
+    bool b_detour_kept = std::ranges::any_of(ed.circ().wires, [](const Wire& x) { return x == Wire::make({0, 25}, {4, 25}); });
+    CHECK(b_detour_kept, "unselected nets untouched");
+    CHECK(and_works(ed.proj), "works after scoped tidy");
+}
+
 int main() {
     struct T { const char* name; void (*fn)(); };
     T tests[] = {{"build circuit by mouse", test_build_by_mouse}, {"move + undo/redo (wires follow)", test_move_undo_redo},
                  {"live move preview", test_move_preview}, {"rotate/props keep wires", test_rotate_keeps_wires},
-                 {"smart routing", test_smart_route},
+                 {"smart routing", test_smart_route}, {"tidy wires", test_tidy},
                  {"L-wires + merge", test_l_wire_and_normalize}, {"select/copy/paste/delete", test_select_copy_paste_delete},
                  {"rotate + properties", test_rotate_and_props}, {"subcircuit editing", test_subcircuit_editing}};
     for (auto& t : tests) {

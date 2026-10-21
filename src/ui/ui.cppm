@@ -1217,6 +1217,7 @@ void menu_bar(Workspace& ws) {
         ImGui::Separator();
         if (ImGui::MenuItem("Select all", "Ctrl+A")) ed.select_all();
         if (ImGui::MenuItem("Rotate", "R", false, !ed.sel.comps.empty() || ed.tool == Tool::Place)) ed.rotate_selection();
+        if (ImGui::MenuItem(ed.sel.empty() ? "Tidy all wires" : "Tidy selected wires", "Ctrl+L")) ed.tidy_wires();
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Simulate")) {
@@ -1274,6 +1275,8 @@ void toolbar(Workspace& ws) {
     if (tool_button("Redo", false, "Ctrl+Y")) ed.redo();
     ImGui::SameLine();
     if (tool_button("Rotate", false, "R")) ed.rotate_selection();
+    ImGui::SameLine();
+    if (tool_button("Tidy", false, "Re-route wiring cleanly: the selected nets, or every net if nothing is selected (Ctrl+L)")) ed.tidy_wires();
     ImGui::SameLine();
     if (tool_button("Fit", false, "Zoom to fit (F)")) ws.fit_request = true;
     ImGui::PopStyleVar(2);
@@ -1354,6 +1357,7 @@ void shortcuts(Workspace& ws) {
     }
     if (chord(ImGuiMod_Ctrl | ImGuiKey_D)) ed.duplicate();
     if (chord(ImGuiMod_Ctrl | ImGuiKey_A)) ed.select_all();
+    if (chord(ImGuiMod_Ctrl | ImGuiKey_L)) ed.tidy_wires();
     if (chord(ImGuiMod_Ctrl | ImGuiKey_K)) set_running(ws, !ws.running);
     if (chord(ImGuiMod_Ctrl | ImGuiKey_T)) ws.sim.send({.kind = SimCommand::Tick, .a = 1});
     if (chord(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_T)) ws.sim.send({.kind = SimCommand::Tick, .a = 2});

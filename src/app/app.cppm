@@ -272,7 +272,7 @@ private:
     //   click <wx> <wy>  move + down + up      dblclick <wx> <wy>
     //   key <A-Z|0-9|Escape|Delete>
     //   place <Type Name>  start placing a component type
-    //   wait <frames>
+    //   wait <frames>    tidy  (tidy all wires)
     std::vector<std::string> script_;
     std::size_t script_pc_ = 0;
     int script_wait_ = 0;
@@ -307,6 +307,7 @@ private:
         } else if (cmd == "down") io.AddMouseButtonEvent(0, true);
         else if (cmd == "up") io.AddMouseButtonEvent(0, false);
         else if (cmd == "wait") in >> script_wait_;
+        else if (cmd == "tidy") { ws.ed.sel.clear(); ws.ed.tidy_wires(); }
         else if (cmd == "place") {
             std::string rest;
             std::getline(in >> std::ws, rest);

@@ -540,19 +540,69 @@ private:
         return {};
     }
 
-    // Wires electrically connected (through wire ends and T-junctions) to any seed point.
-    std::vector<u8> net_wires(std::initializer_list<Vec2i> seeds) {
-        const auto& ws = circ().wires;
-        if (along_rev_ != proj.rev || along_view_ != view) {
-            along_.clear();
-            for (u32 i = 0; i < ws.size(); ++i) {
-                const Wire& w = ws[i];
-                Vec2i d{w.b.x > w.a.x ? 1 : 0, w.b.y > w.a.y ? 1 : 0};
-                for (Vec2i q = w.a;; q = q + d) { along_[q].push_back(i); if (q == w.b) break; }
+    template <class Term>
+    std::optional<std::vector<Wire>> route_net(const std::vector<Term>& terms, Rect span, const std::vector<Rect>& rects,
+                                               const std::vector<std::vector<Vec2i>>& pins, const std::vector<Wire>& others) const {
+        for (int margin : {10, 30}) {
+            Rect area{{span.min.x - margin, span.min.y - margin}, {span.max.x + margin, span.max.y + margin}};
+            if (i64(area.max.x - area.min.x + 1) * (area.max.y - area.min.y + 1) > 2'000'000) return std::nullopt;
+            RouteGrid g;
+            g.init(area);
+            const auto& cs = circ().comps;
+            for (std::size_t i = 0; i < cs.size(); ++i) {
+                if (cs[i].type == CompType::Text) continue;
+                if (rects[i].overlaps(area)) g.add_body(rects[i]);
+                for (Vec2i p : pins[i]) g.add_pin(p);
             }
-            along_rev_ = proj.rev;
-            along_view_ = view;
+            for (auto& w : others) g.add_wire(w);
+
+            // tree grows from the driver (first output pin), else the left-most pin
+            std::vector<Term> rest = terms;
+            auto root = std::ranges::find_if(rest, [](const Term& t) { return t.out; });
+            if (root == rest.end())
+                root = std::ranges::min_element(rest, [](const Term& a, const Term& b) { return std::pair(a.p.x, a.p.y) < std::pair(b.p.x, b.p.y); });
+            Rect tree{root->p, root->p};
+            g.add_goal(root->p);
+            rest.erase(root);
+            std::vector<Wire> out;
+            bool ok = true;
+            while (!rest.empty()) {
+                // next: the pin closest to the tree's bounding box
+                auto dist = [&](const Term& t) {
+                    return std::max({tree.min.x - t.p.x, 0, t.p.x - tree.max.x}) + std::max({tree.min.y - t.p.y, 0, t.p.y - tree.max.y});
+                };
+                auto it = std::ranges::min_element(rest, [&](const Term& a, const Term& b) { return dist(a) < dist(b); });
+                auto path = route(g, it->p, it->p, {.multi_goal = true, .goal_box = tree});
+                if (!path) { ok = false; break; }
+                for (Vec2i q : *path) {
+                    g.add_goal(q);
+                    tree = {{std::min(tree.min.x, q.x), std::min(tree.min.y, q.y)}, {std::max(tree.max.x, q.x), std::max(tree.max.y, q.y)}};
+                }
+                for (auto& w : path_to_wires(*path)) out.push_back(w);
+                rest.erase(it);
+            }
+            if (ok) return out;
         }
+        return std::nullopt;
+    }
+
+    // Wires electrically connected (through wire ends and T-junctions) to any seed point.
+    void ensure_along() {
+        if (along_rev_ == proj.rev && along_view_ == view) return;
+        const auto& ws = circ().wires;
+        along_.clear();
+        for (u32 i = 0; i < ws.size(); ++i) {
+            const Wire& w = ws[i];
+            Vec2i d{w.b.x > w.a.x ? 1 : 0, w.b.y > w.a.y ? 1 : 0};
+            for (Vec2i q = w.a;; q = q + d) { along_[q].push_back(i); if (q == w.b) break; }
+        }
+        along_rev_ = proj.rev;
+        along_view_ = view;
+    }
+
+    std::vector<u8> net_wires(std::initializer_list<Vec2i> seeds) {
+        ensure_along();
+        const auto& ws = circ().wires;
         std::vector<u8> in(ws.size(), 0);
         std::vector<u32> queue;
         auto visit_point = [&](Vec2i q, bool any) { // any: every wire through q; else only wires ending at q
@@ -598,6 +648,104 @@ private:
     }
 
 public:
+
+    // ---- tidy wires ----------------------------------------------------------------
+    // Rebuilds the wiring of the selected nets (every net if nothing is selected) as clean
+    // routed trees: start at the net's driver pin, then connect each remaining pin to the
+    // nearest point of the tree. Nets that can't be fully routed keep their old wiring.
+    // Returns the number of nets re-routed.
+    int tidy_wires() {
+        refresh_cache();
+        ensure_along();
+        const Circuit& c = circ();
+        const auto& ws = c.wires;
+        if (ws.empty()) return 0;
+
+        // label wire nets (one BFS over the point index)
+        std::vector<i32> net(ws.size(), -1);
+        i32 nnets = 0;
+        std::vector<u32> queue;
+        for (u32 i0 = 0; i0 < ws.size(); ++i0) {
+            if (net[i0] >= 0) continue;
+            net[i0] = nnets;
+            queue.assign(1, i0);
+            auto visit = [&](Vec2i q, bool any) {
+                auto it = along_.find(q);
+                if (it == along_.end()) return;
+                for (u32 k : it->second)
+                    if (net[k] < 0 && (any || ws[k].a == q || ws[k].b == q)) { net[k] = nnets; queue.push_back(k); }
+            };
+            while (!queue.empty()) {
+                const Wire w = ws[queue.back()];
+                queue.pop_back();
+                visit(w.a, true);
+                visit(w.b, true);
+                Vec2i d{w.b.x > w.a.x ? 1 : 0, w.b.y > w.a.y ? 1 : 0};
+                for (Vec2i q = w.a + d; q != w.b; q = q + d) visit(q, false);
+            }
+            ++nnets;
+        }
+        // terminals: pins lying on a net's wires
+        struct Term { Vec2i p; bool out; };
+        std::vector<std::vector<Term>> terms(nnets);
+        std::vector<u8> scope(nnets, sel.empty() ? 1 : 0);
+        for (u32 i : sel.wires) scope[net[i]] = 1;
+        for (u32 ci = 0; ci < c.comps.size(); ++ci) {
+            for (auto& pt : layouts_[ci].ports) {
+                Vec2i wp = to_world(c.comps[ci], pt.off);
+                auto it = along_.find(wp);
+                if (it == along_.end()) continue;
+                i32 n = net[it->second.front()];
+                if (sel.has_comp(ci)) scope[n] = 1;
+                auto& t = terms[n];
+                if (std::ranges::none_of(t, [&](const Term& x) { return x.p == wp; })) t.push_back({wp, pt.dir == PortDir::Out});
+            }
+        }
+
+        // obstacles shared by all nets
+        std::vector<Rect> rects(c.comps.size());
+        std::vector<std::vector<Vec2i>> pins(c.comps.size());
+        for (std::size_t i = 0; i < c.comps.size(); ++i) {
+            rects[i] = bounds_[i];
+            for (auto& pt : layouts_[i].ports) pins[i].push_back(to_world(c.comps[i], pt.off));
+        }
+        std::vector<Wire> kept;
+        std::vector<i32> todo;
+        for (i32 n = 0; n < nnets; ++n) if (scope[n] && terms[n].size() >= 2) todo.push_back(n);
+        if (todo.empty()) { status = "No nets to tidy"; return 0; }
+        std::vector<u8> in_todo(nnets, 0);
+        for (i32 n : todo) in_todo[n] = 1;
+        for (u32 i = 0; i < ws.size(); ++i) if (!in_todo[net[i]]) kept.push_back(ws[i]);
+
+        // small nets first: they get the direct routes
+        auto span = [&](i32 n) {
+            Rect b{terms[n][0].p, terms[n][0].p};
+            for (auto& t : terms[n]) b = {{std::min(b.min.x, t.p.x), std::min(b.min.y, t.p.y)}, {std::max(b.max.x, t.p.x), std::max(b.max.y, t.p.y)}};
+            return b;
+        };
+        std::ranges::stable_sort(todo, [&](i32 a, i32 b) {
+            Rect ra = span(a), rb = span(b);
+            return (ra.max.x - ra.min.x) + (ra.max.y - ra.min.y) < (rb.max.x - rb.min.x) + (rb.max.y - rb.min.y);
+        });
+        int done = 0, failed = 0;
+        for (i32 n : todo) {
+            if (auto r = route_net(terms[n], span(n), rects, pins, kept)) {
+                kept.insert(kept.end(), r->begin(), r->end());
+                ++done;
+            } else {
+                for (u32 i = 0; i < ws.size(); ++i) if (net[i] == n) kept.push_back(ws[i]);
+                ++failed;
+            }
+        }
+        checkpoint();
+        circ().wires = std::move(kept);
+        sel.wires.clear();
+        normalize_wires();
+        touch();
+        status = failed ? std::format("Tidied {} net(s); {} kept as they were (no clean route)", done, failed)
+                        : std::format("Tidied {} net(s)", done);
+        return done;
+    }
 
     // ---- circuits ------------------------------------------------------------------
     void add_circuit(std::string name) {

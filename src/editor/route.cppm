@@ -13,7 +13,7 @@ export namespace vs {
 
 class RouteGrid {
 public:
-    enum : u8 { BODY = 1, PIN = 2, HW = 4, VW = 8 };
+    enum : u8 { BODY = 1, PIN = 2, HW = 4, VW = 8, GOAL = 16 };
 
     void init(Rect a) {
         area_ = a;
@@ -35,6 +35,7 @@ public:
             for (i32 x = std::max(r.min.x, area_.min.x); x <= std::min(r.max.x, area_.max.x); ++x) f_[idx({x, y})] |= BODY;
     }
     void add_pin(Vec2i p) { if (inside(p)) f_[idx(p)] |= PIN; }
+    void add_goal(Vec2i p) { if (inside(p)) f_[idx(p)] |= GOAL; }
     void add_wire(const Wire& w) {
         if (!Rect{w.a, w.b}.overlaps(area_)) return;
         const u8 bit = w.horizontal() ? HW : VW;
@@ -82,12 +83,16 @@ struct RouteOptions {
     int cross_cost = 1;
     std::size_t max_expansions = 400000;
     int prefer_dir = -1; // first-segment direction to favour (index into kDirs), -1 = none
+    // Multi-target: stop at any GOAL cell (e.g. an already routed part of the same net).
+    // `goal_box` bounds the GOAL cells and keeps the heuristic admissible.
+    bool multi_goal = false;
+    Rect goal_box{};
 };
 
 // A* from `from` to `to` inside the grid. Returns cell path (both ends included).
 std::optional<std::vector<Vec2i>> route(const RouteGrid& g, Vec2i from, Vec2i to, RouteOptions opt = {}) {
     if (!g.inside(from) || !g.inside(to)) return std::nullopt;
-    if (from == to) return std::vector<Vec2i>{from};
+    if (from == to && !opt.multi_goal) return std::vector<Vec2i>{from};
     const std::size_t ncell = std::size_t(g.width()) * std::size_t(g.height());
     const std::size_t nstate = ncell * 4;
     std::vector<i32> dist(nstate, std::numeric_limits<i32>::max());
@@ -95,9 +100,14 @@ std::optional<std::vector<Vec2i>> route(const RouteGrid& g, Vec2i from, Vec2i to
     using Item = std::pair<i32, u32>; // (f, state)
     std::priority_queue<Item, std::vector<Item>, std::greater<>> pq;
     auto h = [&](Vec2i p) {
+        if (opt.multi_goal) { // distance to the goal bounding box
+            const Rect& b = opt.goal_box;
+            return std::max({b.min.x - p.x, 0, p.x - b.max.x}) + std::max({b.min.y - p.y, 0, p.y - b.max.y});
+        }
         i32 dx = std::abs(p.x - to.x), dy = std::abs(p.y - to.y);
         return dx + dy + (dx && dy ? opt.bend_cost : 0);
     };
+    auto is_goal = [&](Vec2i p) { return p == to || (opt.multi_goal && (g.get(p) & RouteGrid::GOAL)); };
     const std::size_t s0 = g.idx(from);
     for (u32 d = 0; d < 4; ++d) {
         u32 st = u32(s0 * 4 + d);
@@ -115,7 +125,7 @@ std::optional<std::vector<Vec2i>> route(const RouteGrid& g, Vec2i from, Vec2i to
         const i32 gcost = dist[st];
         const Vec2i p = g.point(cell);
         if (f - h(p) > gcost) continue; // stale entry
-        if (p == to) { goal = st; break; }
+        if (p != from && is_goal(p)) { goal = st; break; }
         if (++expansions > opt.max_expansions) break;
         const u8 here = g.get(p);
         for (u32 nd = 0; nd < 4; ++nd) {
@@ -130,7 +140,7 @@ std::optional<std::vector<Vec2i>> route(const RouteGrid& g, Vec2i from, Vec2i to
             if (!g.inside(n)) continue;
             const u8 fl = g.get(n);
             const bool horiz = (nd & 1) == 0;
-            if (n != to) {
+            if (!is_goal(n)) {
                 if (fl & (RouteGrid::BODY | RouteGrid::PIN)) continue;
                 if (horiz ? (fl & RouteGrid::HW) : (fl & RouteGrid::VW)) continue; // would overlap a wire
                 if (fl & (RouteGrid::HW | RouteGrid::VW)) cost += opt.cross_cost;

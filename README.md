@@ -41,6 +41,7 @@ Screenshot / automation flags (used for testing): `--screenshot out.png [--frame
 | Place a component | click it in **Components**, then click on the canvas (R rotates, Esc stops) |
 | Draw a wire | drag from a pin or wire end (Select tool) or anywhere with the Wire tool (3). The route goes around parts and never touches unrelated pins or runs along other wires; hold **Alt** for a plain L-shape (View → Smart wire routing toggles it) |
 | Select / move | click, Shift/Ctrl+click, or drag a marquee; drag to move (live rubber-band preview); arrow keys nudge. Wires attached to moved, rotated or resized parts follow: each run is traced back to its junction/pin and re-routed, or translated unchanged if both ends move together |
+| Tidy wiring | **Tidy** (toolbar) or Ctrl+L: re-routes the selected nets, or every net if nothing is selected, as clean trees from each net's driver; connectivity is preserved, and a net that can't be routed cleanly keeps its old wiring. One undo step |
 | Toggle inputs | Poke tool (1): click input pins; multi-bit pins open a hex value editor; hold buttons |
 | Pan / zoom | middle or right drag, Space+drag; mouse wheel zooms at the cursor; F fits; 0 resets |
 | Subcircuits | **Circuits** panel: add, rename (right-click), set main; place from the palette; double-click an instance to open it live |
