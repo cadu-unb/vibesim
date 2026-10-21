@@ -472,9 +472,9 @@ void draw_layout_outline(const View& v, const Component& c, const Layout& L, ImU
 void draw_overlays(Workspace& ws, const View& v) {
     Editor& ed = ws.ed;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const auto& cs = ed.circ().comps;
+    const auto& cs = ed.display_circ().comps; // the rubber-band preview while dragging
     const auto& lays = ed.layouts();
-    const auto& bnds = ed.bounds();
+    const auto& bnds = ed.display_bounds();
     const ImVec2 cmin = ws.canvas_min, cmax = ws.canvas_max;
     const Vec2d w0 = v.to_world(cmin), w1 = v.to_world(cmax);
 
@@ -497,12 +497,21 @@ void draw_overlays(Workspace& ws, const View& v) {
         }
 
     // selection
-    const Vec2i md = ed.drag == Editor::Drag::Move ? ed.move_delta : Vec2i{};
+    const Editor::Preview* pv = ed.preview();
+    // without a preview (huge selections) the move is shown as an offset outline
+    const Vec2i md = ed.drag == Editor::Drag::Move && !pv ? ed.move_delta : Vec2i{};
     for (u32 i : ed.sel.comps) if (i < cs.size()) draw_layout_outline(v, cs[i], lays[i], g_col.sel, md);
-    for (u32 i : ed.sel.wires) {
-        if (i >= ed.circ().wires.size()) continue;
-        const Wire& w = ed.circ().wires[i];
-        dl->AddLine(v.to_screen(w.a + md), v.to_screen(w.b + md), g_col.hover, float(std::max(4.0, 0.55 * v.zoom)));
+    const float sel_w = float(std::max(4.0, 0.55 * v.zoom));
+    if (pv) {
+        for (std::size_t i = 0; i < pv->circ.wires.size(); ++i)
+            if (pv->wire_src[i] >= 0 && ed.sel.has_wire(u32(pv->wire_src[i])))
+                dl->AddLine(v.to_screen(pv->circ.wires[i].a), v.to_screen(pv->circ.wires[i].b), g_col.hover, sel_w);
+    } else {
+        for (u32 i : ed.sel.wires) {
+            if (i >= ed.circ().wires.size()) continue;
+            const Wire& w = ed.circ().wires[i];
+            dl->AddLine(v.to_screen(w.a + md), v.to_screen(w.b + md), g_col.hover, sel_w);
+        }
     }
     // hover
     if (ed.drag == Editor::Drag::None && ImGui::IsItemHovered()) {
@@ -639,7 +648,8 @@ void canvas_window(Workspace& ws) {
     v.zoom = ws.cam.zoom;
     mw = v.to_world(io.MousePos);
 
-    // editor input
+    // editor input (Alt while drawing = plain L-shaped wire, no routing)
+    ed.force_simple = io.KeyAlt;
     if (hovered || ed.drag != Editor::Drag::None) ed.mouse_move(mw);
     if (hovered && !space && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         ed.mouse_down(mw, io.KeyShift, io.KeyCtrl, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
@@ -982,7 +992,8 @@ void properties_window(Workspace& ws) {
     } else {
         ImGui::TextDisabled("Nothing selected.");
         ImGui::Spacing();
-        ImGui::TextWrapped("Pick a component on the left and click to place it. Drag from a pin or wire end to draw wires. "
+        ImGui::TextWrapped("Pick a component on the left and click to place it. Drag from a pin or wire end to draw wires "
+                           "(they route around parts; hold Alt for a plain L). Moving parts drags their wires along. "
                            "Use the hand tool (1) to toggle inputs.");
     }
     ImGui::End();
@@ -1224,6 +1235,7 @@ void menu_bar(Workspace& ws) {
     if (ImGui::BeginMenu("View")) {
         if (ImGui::MenuItem("Dark theme", nullptr, ws.dark)) { ws.dark = !ws.dark; apply_theme(ws.dark, ws.ui_scale); ws.scene_dirty = true; }
         ImGui::MenuItem("Grid", "G", &ws.grid);
+        ImGui::MenuItem("Smart wire routing", nullptr, &ws.ed.smart_wires);
         if (ImGui::MenuItem("Zoom to fit", "F")) ws.fit_request = true;
         if (ImGui::MenuItem("Reset zoom", "0")) ws.cam.zoom = 14;
         ImGui::MenuItem("Timing diagram", nullptr, &ws.show_timing);

@@ -4,6 +4,7 @@ export module vs.editor;
 import std;
 import vs.model;
 import vs.io;
+import vs.route;
 
 export namespace vs {
 
@@ -58,6 +59,20 @@ public:
     i32 hover_comp = -1;
     Vec2i hover_grid;
     bool hover_port = false;
+    bool smart_wires = true;   // route new wires around components (A*)
+    bool force_simple = false; // set by the UI while Alt is held: plain L-shaped wires
+
+    // Live rubber-band preview of a move: the circuit as it would look after release.
+    struct Preview {
+        Circuit circ;
+        std::vector<i32> wire_src; // per preview wire: original wire it came from (-1 = none), for colouring
+        std::vector<Rect> bounds;
+        u64 rev = 0;
+    };
+    const Preview* preview() const { return preview_ ? &*preview_ : nullptr; }
+    const Circuit& display_circ() const { return preview_ ? preview_->circ : circ(); }
+    const std::vector<Rect>& display_bounds() { return preview_ ? preview_->bounds : bounds(); }
+    u64 display_rev() const { return preview_ ? preview_->rev : 0; }
 
     Editor() { new_project(); }
 
@@ -153,8 +168,10 @@ public:
             }
             if (g == wire_from) wire_dir_set = false;
             wire_to = g;
+            update_wire_route();
         } else if (drag == Drag::Move) {
-            move_delta = {i32(std::lround(p.x - press.x)), i32(std::lround(p.y - press.y))};
+            Vec2i d{i32(std::lround(p.x - press.x)), i32(std::lround(p.y - press.y))};
+            if (d != move_delta) { move_delta = d; update_move_preview(); }
         }
     }
 
@@ -208,24 +225,17 @@ public:
         }
         drag = Drag::None;
         move_delta = {};
+        preview_.reset();
     }
 
     void cancel() {
-        if (drag != Drag::None) { drag = Drag::None; move_delta = {}; return; }
+        if (drag != Drag::None) { drag = Drag::None; move_delta = {}; preview_.reset(); return; }
         if (tool != Tool::Select) { tool = Tool::Select; return; }
         sel.clear();
     }
 
-    // Wire preview segments while dragging (0, 1 or 2 segments).
-    std::vector<Wire> wire_preview() const {
-        std::vector<Wire> out;
-        Vec2i a = wire_from, b = wire_to;
-        if (a == b) return out;
-        Vec2i mid = wire_h_first ? Vec2i{b.x, a.y} : Vec2i{a.x, b.y};
-        if (mid != a) out.push_back(Wire::make(a, mid));
-        if (mid != b) out.push_back(Wire::make(mid, b));
-        return out;
-    }
+    // Wire segments that releasing the current wire drag would add.
+    const std::vector<Wire>& wire_preview() const { return wire_route_; }
 
     // ---- editing operations ------------------------------------------------------
     void select_tool(Tool t) { tool = t; drag = Drag::None; }
@@ -261,22 +271,19 @@ public:
     void rotate_selection(int dir = 1) {
         if (tool == Tool::Place) { proto.facing = u8((proto.facing + dir) & 3); return; }
         if (sel.comps.empty()) return;
-        checkpoint();
+        Change ch;
         for (u32 i : sel.comps) {
-            auto& k = circ().comps[i];
+            Component k = circ().comps[i];
             k.facing = u8((k.facing + dir) & 3);
+            ch.comps.push_back({i, std::move(k)});
         }
-        touch();
+        commit(ch);
     }
 
+    // Moves the selection; wires attached to moved pins follow (re-routed).
     void move_selection(Vec2i d) {
-        if (sel.empty()) return;
-        checkpoint();
-        auto& c = circ();
-        for (u32 i : sel.comps) c.comps[i].pos = c.comps[i].pos + d;
-        for (u32 i : sel.wires) { c.wires[i].a = c.wires[i].a + d; c.wires[i].b = c.wires[i].b + d; }
-        normalize_wires();
-        touch();
+        if (sel.empty() || d == Vec2i{}) return;
+        commit(move_change(d));
     }
 
     void select_all() {
@@ -325,12 +332,272 @@ public:
 
     void duplicate() { auto t = copy_text(); if (!t.empty()) paste_text(t, std::nullopt); }
 
-    // Apply a property edit to every selected component of the same type.
+    // Apply a property edit to every selected component of the same type
+    // (attached wires follow pins that move, e.g. when the input count changes).
     void edit_props(const std::function<void(Component&)>& f) {
+        Change ch;
+        for (u32 i : sel.comps) {
+            Component k = circ().comps[i];
+            f(k);
+            ch.comps.push_back({i, std::move(k)});
+        }
+        commit(ch);
+    }
+
+    // ---- change planning: wires follow pins ---------------------------------------
+    struct Change {
+        std::vector<std::pair<u32, Component>> comps; // index -> new state
+        Vec2i wire_delta{};                           // translation for `wires`
+        std::vector<u32> wires;
+    };
+    struct Plan {
+        std::vector<u8> remove;   // per existing wire: dropped (re-routed or translated)
+        std::vector<Wire> add;
+        std::vector<i32> add_src; // original wire each added segment replaces
+    };
+
+    // Traces every wire run attached to a pin that changes position and decides how it
+    // follows: runs whose far end moves by the same offset are translated unchanged,
+    // all others are re-routed from their fixed anchor to the pin's new position.
+    Plan plan_change(const Change& ch) {
+        refresh_cache();
+        const Circuit& c = circ();
+        const std::size_t nw = c.wires.size();
+        Plan P;
+        P.remove.assign(nw, 0);
+        std::vector<u8> moved(nw, 0);
+        for (u32 i : ch.wires) if (i < nw) moved[i] = 1;
+
+        // old pin position -> new pin position
+        std::unordered_map<Vec2i, Vec2i, Vec2iHash> pmap;
+        std::vector<i32> override(c.comps.size(), -1);
+        std::vector<Layout> new_layouts;
+        for (std::size_t j = 0; j < ch.comps.size(); ++j) {
+            auto& [i, k] = ch.comps[j];
+            override[i] = i32(j);
+            new_layouts.push_back(layout_of(k, &proj));
+            const auto& lo = layouts_[i].ports;
+            const auto& ln = new_layouts.back().ports;
+            for (std::size_t q = 0; q < std::min(lo.size(), ln.size()); ++q) {
+                Vec2i a = to_world(c.comps[i], lo[q].off), b = to_world(k, ln[q].off);
+                if (a != b) pmap.try_emplace(a, b);
+            }
+        }
+        if (ch.wire_delta != Vec2i{})
+            for (u32 i : ch.wires) {
+                pmap.try_emplace(c.wires[i].a, c.wires[i].a + ch.wire_delta);
+                pmap.try_emplace(c.wires[i].b, c.wires[i].b + ch.wire_delta);
+            }
+        if (pmap.empty()) return P;
+
+        std::unordered_map<Vec2i, std::vector<u32>, Vec2iHash> ends;
+        for (u32 i = 0; i < nw; ++i) if (!moved[i]) { ends[c.wires[i].a].push_back(i); ends[c.wires[i].b].push_back(i); }
+        auto in_interior = [&](Vec2i q) { return std::ranges::any_of(c.wires, [&](const Wire& w) { return w.interior(q); }); };
+
+        struct Job { Vec2i from, to; std::vector<u32> chain; bool translate; Vec2i d; };
+        std::vector<Job> jobs;
+        std::vector<u8> visited(nw, 0);
+        for (auto& [p, np] : pmap) {
+            auto it = ends.find(p);
+            if (it == ends.end()) continue;
+            for (u32 w0 : it->second) {
+                if (visited[w0]) continue;
+                Job job;
+                Vec2i cur = p, anchor = p;
+                u32 w = w0;
+                for (;;) {
+                    visited[w] = 1;
+                    job.chain.push_back(w);
+                    const Vec2i q = c.wires[w].a == cur ? c.wires[w].b : c.wires[w].a;
+                    anchor = q;
+                    if (pmap.contains(q)) break;
+                    auto& eq = ends[q];
+                    if (eq.size() != 2 || port_points_.contains(q) || in_interior(q)) break; // junction, pin or end
+                    u32 next = eq[0] == w ? eq[1] : eq[0];
+                    if (visited[next]) break;
+                    w = next;
+                    cur = q;
+                }
+                auto am = pmap.find(anchor);
+                job.from = am != pmap.end() ? am->second : anchor;
+                job.to = np;
+                job.d = np - p;
+                job.translate = am != pmap.end() && am->second - anchor == job.d;
+                jobs.push_back(std::move(job));
+            }
+        }
+
+        // obstacles: components in their new state + pins
+        std::vector<Rect> rects(c.comps.size());
+        std::vector<std::vector<Vec2i>> pins(c.comps.size());
+        for (std::size_t i = 0; i < c.comps.size(); ++i) {
+            const Component& k = override[i] >= 0 ? ch.comps[override[i]].second : c.comps[i];
+            const Layout& L = override[i] >= 0 ? new_layouts[override[i]] : layouts_[i];
+            rects[i] = world_rect(k, L.body);
+            for (auto& pt : L.ports) pins[i].push_back(to_world(k, pt.off));
+        }
+        std::vector<Wire> fixed; // wires that stay where they are (or are translated)
+        for (u32 i = 0; i < nw; ++i) {
+            if (moved[i]) fixed.push_back({c.wires[i].a + ch.wire_delta, c.wires[i].b + ch.wire_delta});
+        }
+        for (auto& j : jobs) for (u32 w : j.chain) P.remove[w] = 1;
+        for (u32 i = 0; i < nw; ++i) if (!moved[i] && !P.remove[i]) fixed.push_back(c.wires[i]);
+
+        auto add = [&](const Wire& w, i32 src) { P.add.push_back(w); P.add_src.push_back(src); fixed.push_back(w); };
+        for (auto& j : jobs)
+            if (j.translate) for (u32 w : j.chain) add({c.wires[w].a + j.d, c.wires[w].b + j.d}, i32(w));
+        const bool use_router = smart_wires && jobs.size() <= 150;
+        for (auto& j : jobs) {
+            if (j.translate || j.from == j.to) continue;
+            std::vector<Wire> segs;
+            if (use_router) segs = route_between(j.from, j.to, rects, pins, fixed);
+            if (segs.empty()) segs = l_route(j.from, j.to, true);
+            for (auto& w : segs) add(w, i32(j.chain.front()));
+        }
+        return P;
+    }
+
+private:
+    // Rebuilds the circuit with a change and its plan applied.
+    Circuit apply_change(const Change& ch, const Plan& P, std::vector<i32>* src) const {
+        Circuit n = circ();
+        for (auto& [i, k] : ch.comps) n.comps[i] = k;
+        std::vector<u8> moved(n.wires.size(), 0);
+        for (u32 i : ch.wires) if (i < moved.size()) moved[i] = 1;
+        std::vector<Wire> ws;
+        if (src) src->clear();
+        for (u32 i = 0; i < n.wires.size(); ++i) {
+            if (i < P.remove.size() && P.remove[i]) continue;
+            Wire w = n.wires[i];
+            if (moved[i]) w = {w.a + ch.wire_delta, w.b + ch.wire_delta};
+            ws.push_back(w);
+            if (src) src->push_back(i32(i));
+        }
+        for (std::size_t k = 0; k < P.add.size(); ++k) {
+            ws.push_back(P.add[k]);
+            if (src) src->push_back(P.add_src[k]);
+        }
+        n.wires = std::move(ws);
+        return n;
+    }
+
+    void commit(const Change& ch) {
+        Plan P = plan_change(ch);
+        // remember moved wires to keep them selected
+        std::vector<Wire> keep;
+        for (u32 i : sel.wires) keep.push_back({circ().wires[i].a + ch.wire_delta, circ().wires[i].b + ch.wire_delta});
         checkpoint();
-        for (u32 i : sel.comps) f(circ().comps[i]);
+        circ() = apply_change(ch, P, nullptr);
+        sel.wires.clear();
+        for (u32 i = 0; i < circ().wires.size(); ++i)
+            if (std::ranges::find(keep, circ().wires[i]) != keep.end()) sel.wires.push_back(i);
+        normalize_wires();
+        preview_.reset();
         touch();
     }
+
+    Change move_change(Vec2i d) const {
+        Change ch;
+        for (u32 i : sel.comps) {
+            Component k = circ().comps[i];
+            k.pos = k.pos + d;
+            ch.comps.push_back({i, std::move(k)});
+        }
+        ch.wire_delta = d;
+        ch.wires = sel.wires;
+        return ch;
+    }
+
+    void update_move_preview() {
+        if (move_delta == Vec2i{} || sel.comps.size() + sel.wires.size() > 3000) { preview_.reset(); return; }
+        Change ch = move_change(move_delta);
+        Plan P = plan_change(ch);
+        Preview pv;
+        pv.circ = apply_change(ch, P, &pv.wire_src);
+        pv.bounds = bounds_;
+        for (auto& [i, k] : ch.comps) pv.bounds[i] = world_rect(k, layouts_[i].body);
+        pv.rev = ++preview_counter_;
+        preview_ = std::move(pv);
+    }
+
+    // A* route between two points around the given obstacles; empty if none found.
+    std::vector<Wire> route_between(Vec2i a, Vec2i b, const std::vector<Rect>& rects, const std::vector<std::vector<Vec2i>>& pins,
+                                    const std::vector<Wire>& wires, int prefer_dir = -1) const {
+        for (int margin : {8, 30}) {
+            Rect area{{std::min(a.x, b.x) - margin, std::min(a.y, b.y) - margin}, {std::max(a.x, b.x) + margin, std::max(a.y, b.y) + margin}};
+            if (i64(area.max.x - area.min.x + 1) * (area.max.y - area.min.y + 1) > 1'500'000) return {};
+            RouteGrid g;
+            g.init(area);
+            const auto& cs = circ().comps;
+            for (std::size_t i = 0; i < cs.size(); ++i) {
+                if (cs[i].type == CompType::Text) continue;
+                if (rects[i].overlaps(area)) g.add_body(rects[i]);
+                for (Vec2i p : pins[i]) g.add_pin(p);
+            }
+            for (auto& w : wires) g.add_wire(w);
+            if (auto path = route(g, a, b, {.prefer_dir = prefer_dir})) return path_to_wires(*path);
+        }
+        return {};
+    }
+
+    // Wires electrically connected (through wire ends and T-junctions) to any seed point.
+    std::vector<u8> net_wires(std::initializer_list<Vec2i> seeds) {
+        const auto& ws = circ().wires;
+        if (along_rev_ != proj.rev || along_view_ != view) {
+            along_.clear();
+            for (u32 i = 0; i < ws.size(); ++i) {
+                const Wire& w = ws[i];
+                Vec2i d{w.b.x > w.a.x ? 1 : 0, w.b.y > w.a.y ? 1 : 0};
+                for (Vec2i q = w.a;; q = q + d) { along_[q].push_back(i); if (q == w.b) break; }
+            }
+            along_rev_ = proj.rev;
+            along_view_ = view;
+        }
+        std::vector<u8> in(ws.size(), 0);
+        std::vector<u32> queue;
+        auto visit_point = [&](Vec2i q, bool any) { // any: every wire through q; else only wires ending at q
+            auto it = along_.find(q);
+            if (it == along_.end()) return;
+            for (u32 i : it->second)
+                if (!in[i] && (any || ws[i].a == q || ws[i].b == q)) { in[i] = 1; queue.push_back(i); }
+        };
+        for (Vec2i s0 : seeds) visit_point(s0, true);
+        while (!queue.empty()) {
+            const Wire w = ws[queue.back()];
+            queue.pop_back();
+            visit_point(w.a, true); // T: this end lies on another wire, or plain wire-to-wire
+            visit_point(w.b, true);
+            Vec2i d{w.b.x > w.a.x ? 1 : 0, w.b.y > w.a.y ? 1 : 0};
+            for (Vec2i q = w.a + d; q != w.b; q = q + d) visit_point(q, false); // other wires ending on this one
+        }
+        return in;
+    }
+
+    void update_wire_route() {
+        const std::tuple key{wire_from, wire_to, wire_h_first, smart_wires && !force_simple, proj.rev};
+        if (route_key_ && *route_key_ == key) return;
+        route_key_ = key;
+        wire_route_.clear();
+        if (wire_from == wire_to) return;
+        if (smart_wires && !force_simple) {
+            refresh_cache();
+            const auto& cs = circ().comps;
+            std::vector<std::vector<Vec2i>> pins(cs.size());
+            for (std::size_t i = 0; i < cs.size(); ++i)
+                for (auto& p : layouts_[i].ports) pins[i].push_back(to_world(cs[i], p.off));
+            // wires of the nets being joined are not obstacles: overlapping them just merges into the same net
+            const auto joined = net_wires({wire_from, wire_to});
+            std::vector<Wire> others;
+            for (u32 i = 0; i < circ().wires.size(); ++i)
+                if (!joined[i]) others.push_back(circ().wires[i]);
+            const Vec2i d = wire_to - wire_from;
+            const int dir = wire_h_first ? (d.x >= 0 ? 0 : 2) : (d.y >= 0 ? 1 : 3);
+            wire_route_ = route_between(wire_from, wire_to, bounds_, pins, others, dir);
+        }
+        if (wire_route_.empty()) wire_route_ = l_route(wire_from, wire_to, wire_h_first);
+    }
+
+public:
 
     // ---- circuits ------------------------------------------------------------------
     void add_circuit(std::string name) {
@@ -461,6 +728,13 @@ private:
     std::vector<Rect> bounds_;
     std::unordered_set<Vec2i, Vec2iHash> port_points_;
     i32 poke_button_ = -1;
+    std::optional<Preview> preview_;
+    u64 preview_counter_ = 0;
+    std::vector<Wire> wire_route_;
+    std::unordered_map<Vec2i, std::vector<u32>, Vec2iHash> along_; // grid point -> wires covering it
+    u64 along_rev_ = ~0ull;
+    int along_view_ = -1;
+    std::optional<std::tuple<Vec2i, Vec2i, bool, bool, u64>> route_key_;
 
     void restore(Snap s) {
         if (s.full) proj = std::move(*s.full);
@@ -492,10 +766,12 @@ private:
         drag = Drag::Wire;
         wire_from = wire_to = g;
         wire_dir_set = false;
+        route_key_.reset();
+        wire_route_.clear();
     }
 
     void finish_wire() {
-        auto segs = wire_preview();
+        auto segs = wire_route_;
         if (segs.empty()) return;
         checkpoint();
         for (auto& s : segs) circ().wires.push_back(s);

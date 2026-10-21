@@ -37,8 +37,10 @@ struct Scene {
 
 constexpr float kWireW = 0.17f, kBusW = 0.34f, kCompW = 0.12f;
 
+// `wire_src` (optional) maps each wire to the wire of the compiled circuit whose net colour it shows
+// (used while previewing a move, before the edit is compiled).
 void build_scene(Scene& s, const Circuit& circ, const std::vector<Layout>& layouts, const CircuitView* view,
-                 const std::vector<u8>* group_width, const ScenePalette& pal) {
+                 const std::vector<u8>* group_width, const ScenePalette& pal, const std::vector<i32>* wire_src = nullptr) {
     s.shapes.clear();
     s.lines.clear();
     s.deco.clear();
@@ -61,7 +63,9 @@ void build_scene(Scene& s, const Circuit& circ, const std::vector<Layout>& layou
 
     for (std::size_t i = 0; i < circ.wires.size(); ++i) {
         const Wire& w = circ.wires[i];
-        u32 g = view && i < view->wire_group.size() ? view->wire_group[i] : kNoGroup;
+        std::size_t src = i;
+        if (wire_src) src = i < wire_src->size() && (*wire_src)[i] >= 0 ? std::size_t((*wire_src)[i]) : ~std::size_t(0);
+        u32 g = view && src < view->wire_group.size() ? view->wire_group[src] : kNoGroup;
         s.lines.push_back({float(w.a.x), float(w.a.y), float(w.b.x), float(w.b.y), gw(g) > 1 ? kBusW : kWireW, g, 0});
     }
     for (auto& [p, n] : count) {

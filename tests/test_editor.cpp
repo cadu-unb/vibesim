@@ -72,18 +72,109 @@ static void test_build_by_mouse() {
     CHECK(and_works(ed.proj), "AND drawn by mouse simulates correctly");
 }
 
+static bool all_orthogonal(const Circuit& c) {
+    return std::ranges::all_of(c.wires, [](const Wire& w) { return w.a.x == w.b.x || w.a.y == w.b.y; });
+}
+
+// No wire may pass through (or end inside) a component body except at its own pins.
+static bool wires_avoid_bodies(const Project& p, const Circuit& c) {
+    for (auto& k : c.comps) {
+        if (k.type == CompType::Text) continue;
+        Layout L = layout_of(k, &p);
+        Rect r = world_rect(k, L.body);
+        std::vector<Vec2i> pins;
+        for (auto& pt : L.ports) pins.push_back(to_world(k, pt.off));
+        for (auto& w : c.wires) {
+            Vec2i d{w.b.x > w.a.x ? 1 : 0, w.b.y > w.a.y ? 1 : 0};
+            for (Vec2i q = w.a;; q = q + d) {
+                bool pin = std::ranges::find(pins, q) != pins.end();
+                if (!pin && q.x > r.min.x && q.x < r.max.x && q.y > r.min.y && q.y < r.max.y) return false;
+                if (q == w.b) break;
+            }
+        }
+    }
+    return true;
+}
+
 static void test_move_undo_redo() {
     Editor ed;
     build_and(ed);
-    // drag the AND gate's body down by 4: wires no longer reach it
+    // drag the AND gate's body down by 4: its wires follow
     drag(ed, at(8, 10), at(8, 14));
     CHECK(ed.circ().comps[2].pos == (Vec2i{10, 14}), "moved to ({}, {})", ed.circ().comps[2].pos.x, ed.circ().comps[2].pos.y);
-    CHECK(!and_works(ed.proj), "disconnected after move");
+    CHECK(and_works(ed.proj), "still connected after move");
+    CHECK(all_orthogonal(ed.circ()), "re-routed wires are orthogonal");
+    CHECK(!ed.preview(), "preview cleared after release");
+    // move a pin far away, then the output pin: still connected
+    drag(ed, at(-1, 9), at(-1, -6));
+    drag(ed, at(17, 10), at(30, 25));
+    CHECK(and_works(ed.proj), "connected after moving the pins");
+    CHECK(wires_avoid_bodies(ed.proj, ed.circ()), "re-routed wires avoid component bodies");
+    ed.undo(); ed.undo();
     CHECK(ed.undo(), "undo");
     CHECK(ed.circ().comps[2].pos == (Vec2i{10, 10}), "position restored");
-    CHECK(and_works(ed.proj), "works again after undo");
+    CHECK(ed.circ().wires.size() == 3, "original wires restored ({} wires)", ed.circ().wires.size());
+    CHECK(and_works(ed.proj), "works after undo");
     CHECK(ed.redo(), "redo");
-    CHECK(ed.circ().comps[2].pos == (Vec2i{10, 14}), "redo re-applies the move");
+    CHECK(ed.circ().comps[2].pos == (Vec2i{10, 14}) && and_works(ed.proj), "redo re-applies the move");
+}
+
+static void test_move_preview() {
+    Editor ed;
+    build_and(ed);
+    ed.mouse_move(at(8, 10));
+    ed.mouse_down(at(8, 10), false, false, false);
+    ed.mouse_move(at(8, 13));
+    const auto* pv = ed.preview();
+    CHECK(pv != nullptr, "dragging shows a live preview");
+    if (pv) {
+        CHECK(pv->circ.comps[2].pos == (Vec2i{10, 13}), "preview has the gate at its new spot");
+        CHECK(pv->wire_src.size() == pv->circ.wires.size(), "every preview wire maps to a source");
+        Project p = ed.proj;
+        p.circuits[0] = pv->circ;
+        CHECK(and_works(p), "the previewed circuit is connected");
+    }
+    CHECK(ed.circ().comps[2].pos == (Vec2i{10, 10}), "model untouched while dragging");
+    ed.cancel();
+    CHECK(!ed.preview() && ed.circ().comps[2].pos == (Vec2i{10, 10}), "cancel drops the preview");
+}
+
+static void test_rotate_keeps_wires() {
+    Editor ed;
+    build_and(ed);
+    click(ed, at(8, 10));
+    ed.rotate_selection();
+    CHECK(ed.circ().comps[2].facing == 1, "rotated");
+    CHECK(and_works(ed.proj), "rotated gate still wired");
+    CHECK(all_orthogonal(ed.circ()), "orthogonal after rotate");
+    ed.edit_props([](Component& k) { k.p.inputs = 3; }); // input pins shift
+    Sim s(ed.proj);
+    s.set(0, 1); s.set(1, 1);
+    // third input floats -> AND gives E, so just check the original inputs are still attached
+    CHECK(s.get(3).bit(0) != 0, "inputs still reach the gate after changing input count");
+}
+
+static void test_smart_route() {
+    // pin -> output pin with an AND gate in the way: a straight wire would run into the
+    // gate's output pin; the router must go around it.
+    Editor ed;
+    place(ed, CompType::PinIn, 0, 0);    // 0
+    place(ed, CompType::PinOut, 30, 0);  // 1
+    place(ed, CompType::And, 15, 0);     // 2: body x 11..15, output pin at (15,0)
+    ed.select_tool(Tool::Wire);
+    drag(ed, at(0, 0), at(30, 0));
+    CHECK(wires_avoid_bodies(ed.proj, ed.circ()), "route goes around the gate");
+    Sim s(ed.proj);
+    s.set(0, 1);
+    CHECK(s.get(1) == Value::known(1, 1), "output follows input (not shorted to the gate), got {}", format_value(s.get(1)));
+    s.set(0, 0);
+    CHECK(s.get(1) == Value::known(0, 1), "output follows input (0)");
+    // Alt = plain L-shaped wire
+    Editor e2;
+    e2.select_tool(Tool::Wire);
+    e2.force_simple = true;
+    drag(e2, at(0, 0), at(5, 3));
+    CHECK(e2.circ().wires.size() == 2, "forced L route");
 }
 
 static void test_l_wire_and_normalize() {
@@ -172,7 +263,9 @@ static void test_subcircuit_editing() {
 
 int main() {
     struct T { const char* name; void (*fn)(); };
-    T tests[] = {{"build circuit by mouse", test_build_by_mouse}, {"move + undo/redo", test_move_undo_redo},
+    T tests[] = {{"build circuit by mouse", test_build_by_mouse}, {"move + undo/redo (wires follow)", test_move_undo_redo},
+                 {"live move preview", test_move_preview}, {"rotate/props keep wires", test_rotate_keeps_wires},
+                 {"smart routing", test_smart_route},
                  {"L-wires + merge", test_l_wire_and_normalize}, {"select/copy/paste/delete", test_select_copy_paste_delete},
                  {"rotate + properties", test_rotate_and_props}, {"subcircuit editing", test_subcircuit_editing}};
     for (auto& t : tests) {

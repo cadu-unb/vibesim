@@ -370,6 +370,7 @@ private:
     }
 
     int last_view_ = -1, last_inst_ = -2;
+    u64 last_display_rev_ = 0;
     void resolve_view() {
         Workspace& ws = *ws_;
         Editor& ed = ws.ed;
@@ -384,7 +385,12 @@ private:
             if (inst >= 0 && ws.nl->instances[inst].circuit != ed.view) inst = -1;
         }
         ws.view_inst = inst;
-        if (ed.view != last_view_ || inst != last_inst_) { ws.scene_dirty = true; last_view_ = ed.view; last_inst_ = inst; }
+        if (ed.view != last_view_ || inst != last_inst_ || ed.display_rev() != last_display_rev_) {
+            ws.scene_dirty = true;
+            last_view_ = ed.view;
+            last_inst_ = inst;
+            last_display_rev_ = ed.display_rev();
+        }
     }
 
     void sync_scene() {
@@ -405,7 +411,8 @@ private:
         const double t0 = platform::now();
         const auto& lays = ed.layouts();
         const double t1 = platform::now();
-        build_scene(ws.scene, ed.circ(), lays, view, view ? &widths : nullptr, g_scene_pal);
+        const auto* pv = ed.preview();
+        build_scene(ws.scene, ed.display_circ(), lays, view, view ? &widths : nullptr, g_scene_pal, pv ? &pv->wire_src : nullptr);
         if (args_.stats) std::println("layouts {:.1f} ms, scene {:.1f} ms", (t1 - t0) * 1e3, (platform::now() - t1) * 1e3);
         ws.canvas.set_geometry(ws.scene.shapes, ws.scene.lines, ws.scene.deco);
         ws.wire_states.clear();
