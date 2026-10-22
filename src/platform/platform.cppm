@@ -14,6 +14,27 @@ SDL_Window* g_window = nullptr;
 SDL_GLContext g_gl = nullptr;
 bool g_quit = false;
 
+// Per-frame pointer gestures that ImGui's input queue doesn't carry.
+float g_pinch = 1.0f;          // product of pinch scale changes this frame
+bool g_touchpad_scroll = false; // a wheel event this frame looked like a touchpad
+double g_touchpad_until = 0;    // keep treating wheel events as touchpad until then (s)
+
+void handle_event(const SDL_Event& e) {
+    ImGui_ImplSDL3_ProcessEvent(&e);
+    if (e.type == SDL_EVENT_QUIT) g_quit = true;
+    if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && e.window.windowID == SDL_GetWindowID(g_window)) g_quit = true;
+    if (e.type == SDL_EVENT_PINCH_UPDATE && e.pinch.scale > 0) g_pinch *= e.pinch.scale;
+    if (e.type == SDL_EVENT_MOUSE_WHEEL) {
+        // Mouse wheels move in whole notches (hi-res wheels in 1/8 steps) on one axis;
+        // touchpads scroll smoothly on both. Once a touchpad is seen, stay with it briefly
+        // so a gesture's integral-looking events aren't mistaken for a wheel.
+        auto smooth = [](float v) { float q = v * 8.0f; return std::abs(q - std::round(q)) > 1e-3f; };
+        const double t = double(SDL_GetTicksNS()) * 1e-9;
+        if (e.wheel.x != 0 || smooth(e.wheel.y)) g_touchpad_until = t + 0.4;
+        if (t < g_touchpad_until) g_touchpad_scroll = true;
+    }
+}
+
 struct DialogResult {
     int tag;
     std::string path;
@@ -94,18 +115,18 @@ void shutdown() {
 // Returns false once the user asked to quit.
 bool pump_events(bool wait) {
     SDL_Event e;
-    if (wait && SDL_WaitEventTimeout(&e, 100)) {
-        ImGui_ImplSDL3_ProcessEvent(&e);
-        if (e.type == SDL_EVENT_QUIT) g_quit = true;
-        if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && e.window.windowID == SDL_GetWindowID(g_window)) g_quit = true;
-    }
-    while (SDL_PollEvent(&e)) {
-        ImGui_ImplSDL3_ProcessEvent(&e);
-        if (e.type == SDL_EVENT_QUIT) g_quit = true;
-        if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && e.window.windowID == SDL_GetWindowID(g_window)) g_quit = true;
-    }
+    g_pinch = 1.0f;
+    g_touchpad_scroll = false;
+    if (wait && SDL_WaitEventTimeout(&e, 100)) handle_event(e);
+    while (SDL_PollEvent(&e)) handle_event(e);
     return !g_quit;
 }
+
+struct Gestures {
+    float pinch = 1.0f;          // zoom factor from pinch gestures since the last pump_events
+    bool touchpad_scroll = false; // this frame's wheel input came from a touchpad
+};
+Gestures gestures() { return {g_pinch, g_touchpad_scroll}; }
 
 void cancel_quit() { g_quit = false; }
 void request_quit() { g_quit = true; }

@@ -33,6 +33,8 @@ make asan     # tests under AddressSanitizer + UBSan
 
 Screenshot / automation flags (used for testing): `--screenshot out.png [--frames N] [--size WxH]
 [--hidden] [--zoom Z --center x,y] [--run --freq HZ] [--script file] [--stats]`.
+Scripts drive the UI one command per frame: `move/click/dblclick X Y` (world coords), `down`, `up`, `wait N`,
+`key K`, `place TYPE`, `scroll DX DY` (touchpad), `wheel DY` (mouse), `pinch SCALE`, `tidy`, `arrange`.
 
 ### Editing
 
@@ -44,7 +46,7 @@ Screenshot / automation flags (used for testing): `--screenshot out.png [--frame
 | Tidy wiring | **Tidy** (toolbar) or Ctrl+L: re-routes the selected nets, or every net if nothing is selected, as clean trees from each net's driver; connectivity is preserved, and a net that can't be routed cleanly keeps its old wiring. One undo step |
 | Auto-arrange | **Arrange** (toolbar) or Ctrl+Shift+L: lays out the selection (2+ parts) or the whole circuit left-to-right by signal flow (inputs and clocks first, outputs and displays last, crossings reduced), turns parts to face east, keeps tunnels attached to their pins, and re-routes the wiring. Connectivity is preserved exactly; a net that can't be routed is joined with auto-labelled tunnels. One undo step |
 | Toggle inputs | Poke tool (1): click input pins; multi-bit pins open a hex value editor; hold buttons |
-| Pan / zoom | middle or right drag, Space+drag; mouse wheel zooms at the cursor; F fits; 0 resets |
+| Pan / zoom | **Touchpad:** two-finger scroll pans, pinch or Ctrl+scroll zooms. **Mouse:** wheel zooms at the cursor; middle or right drag, or Space+drag, pans. F fits, 0 resets. View → Scrolling overrides the touchpad/wheel auto-detection |
 | Subcircuits | **Circuits** panel: add, rename (right-click), set main; place from the palette; double-click an instance to open it live |
 | RAM / ROM contents | double-click, or Properties → Edit contents (load/save Logisim `v2.0 raw` images) |
 | Clipboard | Ctrl+C / X / V / D (works across circuits and between app instances) |

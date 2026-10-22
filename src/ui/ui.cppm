@@ -56,6 +56,11 @@ struct Workspace {
     float fps = 0, frame_ms = 0;
     float timing_px = 14.0f; // pixels per tick in the timing view
     bool timing_follow = true;
+    // pointer input
+    enum ScrollMode { ScrollAuto, ScrollZooms, ScrollPans };
+    int scroll_mode = ScrollAuto;
+    bool touchpad_scroll = false; // this frame's wheel input came from a touchpad (set by the app)
+    float pinch = 1.0f;           // pinch zoom factor this frame (set by the app)
 
     // popups / windows
     int edit_value_comp = -1;
@@ -617,13 +622,6 @@ void canvas_window(Workspace& ws) {
         if (ws.fit_frames > 0) --ws.fit_frames;
     }
 
-    // GPU pass into the canvas texture (pixel-exact on HiDPI)
-    const float fb = io.DisplayFramebufferScale.x;
-    Camera px_cam = ws.cam;
-    px_cam.zoom = ws.cam.zoom * fb;
-    ws.canvas.render(int(size.x * fb), int(size.y * fb), px_cam, g_canvas_pal, ws.grid);
-    ImGui::Image(ImTextureRef(ImTextureID(ws.canvas.texture())), size, {0, 1}, {1, 0});
-    ImGui::SetCursorScreenPos(origin);
     ImGui::InvisibleButton("##canvas", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
     const bool hovered = ImGui::IsItemHovered(), active = ImGui::IsItemActive();
     ImGui::GetWindowDrawList()->PushClipRect(ws.canvas_min, ws.canvas_max, true);
@@ -639,14 +637,37 @@ void canvas_window(Workspace& ws) {
         ws.cam.y -= io.MouseDelta.y / ws.cam.zoom;
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
     }
-    if (hovered && io.MouseWheel != 0) {
-        double nz = std::clamp(ws.cam.zoom * std::pow(1.18, io.MouseWheel), 0.5, 90.0);
+    // Wheel: a mouse wheel zooms at the cursor, a touchpad's two-finger scroll pans,
+    // Ctrl+scroll always zooms (that is also how most platforms deliver pinch), pinch zooms.
+    auto zoom_at_cursor = [&](double factor) {
+        double nz = std::clamp(ws.cam.zoom * factor, 0.5, 90.0);
         ws.cam.x = mw.x - (io.MousePos.x - origin.x) / nz;
         ws.cam.y = mw.y - (io.MousePos.y - origin.y) / nz;
         ws.cam.zoom = nz;
+    };
+    if (hovered && (io.MouseWheel != 0 || io.MouseWheelH != 0)) {
+        const bool pan = !io.KeyCtrl && (ws.scroll_mode == Workspace::ScrollPans ||
+                                         (ws.scroll_mode == Workspace::ScrollAuto && ws.touchpad_scroll));
+        if (pan) {
+            const double step = 40.0 * ws.ui_scale; // pixels per scroll unit
+            ws.cam.x -= io.MouseWheelH * step / ws.cam.zoom;
+            ws.cam.y -= io.MouseWheel * step / ws.cam.zoom;
+        } else if (io.MouseWheel != 0) {
+            // touchpads under Ctrl send small smooth deltas: scale continuously
+            zoom_at_cursor(std::pow(1.18, double(io.MouseWheel)));
+        }
     }
+    if (hovered && ws.pinch != 1.0f) zoom_at_cursor(ws.pinch);
     v.zoom = ws.cam.zoom;
     mw = v.to_world(io.MousePos);
+
+    // GPU pass into the canvas texture (pixel-exact on HiDPI). It runs after pan/zoom so the
+    // geometry and the ImDrawList overlays use the same camera and never drift apart.
+    const float fb = io.DisplayFramebufferScale.x;
+    Camera px_cam = ws.cam;
+    px_cam.zoom = ws.cam.zoom * fb;
+    ws.canvas.render(int(size.x * fb), int(size.y * fb), px_cam, g_canvas_pal, ws.grid);
+    ImGui::GetWindowDrawList()->AddImage(ImTextureRef(ImTextureID(ws.canvas.texture())), origin, ws.canvas_max, {0, 1}, {1, 0});
 
     // editor input (Alt while drawing = plain L-shaped wire, no routing)
     ed.force_simple = io.KeyAlt;
@@ -1240,6 +1261,12 @@ void menu_bar(Workspace& ws) {
         ImGui::MenuItem("Smart wire routing", nullptr, &ws.ed.smart_wires);
         if (ImGui::MenuItem("Zoom to fit", "F")) ws.fit_request = true;
         if (ImGui::MenuItem("Reset zoom", "0")) ws.cam.zoom = 14;
+        if (ImGui::BeginMenu("Scrolling")) {
+            if (ImGui::MenuItem("Auto (touchpad pans, wheel zooms)", nullptr, ws.scroll_mode == Workspace::ScrollAuto)) ws.scroll_mode = Workspace::ScrollAuto;
+            if (ImGui::MenuItem("Always zoom", nullptr, ws.scroll_mode == Workspace::ScrollZooms)) ws.scroll_mode = Workspace::ScrollZooms;
+            if (ImGui::MenuItem("Always pan (Ctrl+scroll zooms)", nullptr, ws.scroll_mode == Workspace::ScrollPans)) ws.scroll_mode = Workspace::ScrollPans;
+            ImGui::EndMenu();
+        }
         ImGui::MenuItem("Timing diagram", nullptr, &ws.show_timing);
         ImGui::MenuItem("Performance overlay", "F3", &ws.stats);
         ImGui::MenuItem("ImGui demo", nullptr, &ws.show_demo);

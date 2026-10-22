@@ -196,6 +196,11 @@ public:
                 if (ws.ed.dirty && args_.screenshot.empty() && !quit_confirmed_) { platform::cancel_quit(); ask(Pending::Quit); }
                 else break;
             }
+            {
+                auto g = platform::gestures();
+                ws.pinch = g.pinch;
+                ws.touchpad_scroll = g.touchpad_scroll;
+            }
             double now = platform::now();
             ws.frame_ms = float((now - last) * 1000);
             ws.fps = ws.fps * 0.9f + 0.1f * float(1.0 / std::max(now - last, 1e-6));
@@ -209,7 +214,7 @@ public:
             sync_scene();
             update_wire_states();
 
-            if (args_.zoom > 0 && frame >= 3) {
+            if (args_.zoom > 0 && frame == 3) {
                 ws.fit_frames = 0;
                 ws.cam.zoom = args_.zoom;
                 ws.cam.x = args_.cx - (ws.canvas_max.x - ws.canvas_min.x) / 2 / args_.zoom;
@@ -307,6 +312,16 @@ private:
         } else if (cmd == "down") io.AddMouseButtonEvent(0, true);
         else if (cmd == "up") io.AddMouseButtonEvent(0, false);
         else if (cmd == "wait") in >> script_wait_;
+        else if (cmd == "scroll") { // touchpad two-finger scroll
+            float dx = 0, dy = 0;
+            in >> dx >> dy;
+            io.AddMouseWheelEvent(-dx, dy);
+            ws.touchpad_scroll = true;
+        } else if (cmd == "wheel") { // mouse wheel notches
+            float dy = 0;
+            in >> dy;
+            io.AddMouseWheelEvent(0, dy);
+        } else if (cmd == "pinch") in >> ws.pinch;
         else if (cmd == "tidy") { ws.ed.sel.clear(); ws.ed.tidy_wires(); }
         else if (cmd == "arrange") { ws.ed.sel.clear(); ws.ed.arrange(); ws.fit_request = true; }
         else if (cmd == "place") {
