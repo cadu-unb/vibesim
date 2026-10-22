@@ -13,7 +13,7 @@ export namespace vs {
 
 class RouteGrid {
 public:
-    enum : u8 { BODY = 1, PIN = 2, HW = 4, VW = 8, GOAL = 16 };
+    enum : u8 { BODY = 1, PIN = 2, HW = 4, VW = 8, GOAL = 16, RESERVED = 32 };
 
     void init(Rect a) {
         area_ = a;
@@ -36,6 +36,14 @@ public:
     }
     void add_pin(Vec2i p) { if (inside(p)) f_[idx(p)] |= PIN; }
     void add_goal(Vec2i p) { if (inside(p)) f_[idx(p)] |= GOAL; }
+    // Keeps the cells just outside a component in front of each pin free, so other nets
+    // can't wall a pin in. `body` is the pin's component; pins in `own` stay unreserved.
+    void reserve_escape(Vec2i pin, const Rect& body) {
+        for (Vec2i d : {Vec2i{1, 0}, Vec2i{-1, 0}, Vec2i{0, 1}, Vec2i{0, -1}}) {
+            Vec2i q = pin + d;
+            if (!body.contains(q) && inside(q)) f_[idx(q)] |= RESERVED;
+        }
+    }
     void add_wire(const Wire& w) {
         if (!Rect{w.a, w.b}.overlaps(area_)) return;
         const u8 bit = w.horizontal() ? HW : VW;
@@ -141,7 +149,7 @@ std::optional<std::vector<Vec2i>> route(const RouteGrid& g, Vec2i from, Vec2i to
             const u8 fl = g.get(n);
             const bool horiz = (nd & 1) == 0;
             if (!is_goal(n)) {
-                if (fl & (RouteGrid::BODY | RouteGrid::PIN)) continue;
+                if (fl & (RouteGrid::BODY | RouteGrid::PIN | RouteGrid::RESERVED)) continue;
                 if (horiz ? (fl & RouteGrid::HW) : (fl & RouteGrid::VW)) continue; // would overlap a wire
                 if (fl & (RouteGrid::HW | RouteGrid::VW)) cost += opt.cross_cost;
             }

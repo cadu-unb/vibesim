@@ -5,6 +5,7 @@ import std;
 import vs.model;
 import vs.io;
 import vs.route;
+import vs.arrange;
 
 export namespace vs {
 
@@ -532,7 +533,10 @@ private:
             for (std::size_t i = 0; i < cs.size(); ++i) {
                 if (cs[i].type == CompType::Text) continue;
                 if (rects[i].overlaps(area)) g.add_body(rects[i]);
-                for (Vec2i p : pins[i]) g.add_pin(p);
+                for (Vec2i p : pins[i]) {
+                    g.add_pin(p);
+                    if (p != a && p != b) g.reserve_escape(p, rects[i]);
+                }
             }
             for (auto& w : wires) g.add_wire(w);
             if (auto path = route(g, a, b, {.prefer_dir = prefer_dir})) return path_to_wires(*path);
@@ -540,10 +544,51 @@ private:
         return {};
     }
 
+    // Electrical connectivity: nets formed by wires, T-junctions and touching pins.
+    struct Conn {
+        std::vector<u32> port_begin; // per comp: first index into port_net
+        std::vector<i32> port_net;
+        std::vector<i32> wire_net;
+        i32 nnets = 0;
+    };
+    Conn connectivity() {
+        refresh_cache();
+        ensure_along();
+        const Circuit& c = circ();
+        const u32 nw = u32(c.wires.size());
+        UnionFind uf(nw);
+        std::unordered_map<Vec2i, u32, Vec2iHash> pid;
+        auto point = [&](Vec2i p) {
+            auto [it, fresh] = pid.try_emplace(p, 0u);
+            if (fresh) {
+                it->second = uf.add();
+                if (auto a = along_.find(p); a != along_.end()) for (u32 w : a->second) uf.unite(it->second, w);
+            }
+            return it->second;
+        };
+        for (u32 w = 0; w < nw; ++w) { point(c.wires[w].a); point(c.wires[w].b); }
+        Conn cn;
+        std::vector<u32> port_pid;
+        for (u32 i = 0; i < c.comps.size(); ++i) {
+            cn.port_begin.push_back(u32(port_pid.size()));
+            for (auto& pt : layouts_[i].ports) port_pid.push_back(point(to_world(c.comps[i], pt.off)));
+        }
+        cn.port_begin.push_back(u32(port_pid.size()));
+        std::unordered_map<u32, i32> id;
+        auto net_of = [&](u32 e) {
+            auto [it, fresh] = id.try_emplace(uf.find(e), cn.nnets);
+            if (fresh) ++cn.nnets;
+            return it->second;
+        };
+        for (u32 w = 0; w < nw; ++w) cn.wire_net.push_back(net_of(w));
+        for (u32 p : port_pid) cn.port_net.push_back(net_of(p));
+        return cn;
+    }
+
     template <class Term>
     std::optional<std::vector<Wire>> route_net(const std::vector<Term>& terms, Rect span, const std::vector<Rect>& rects,
                                                const std::vector<std::vector<Vec2i>>& pins, const std::vector<Wire>& others) const {
-        for (int margin : {10, 30}) {
+        for (int margin : {10, 30, 80}) {
             Rect area{{span.min.x - margin, span.min.y - margin}, {span.max.x + margin, span.max.y + margin}};
             if (i64(area.max.x - area.min.x + 1) * (area.max.y - area.min.y + 1) > 2'000'000) return std::nullopt;
             RouteGrid g;
@@ -552,7 +597,10 @@ private:
             for (std::size_t i = 0; i < cs.size(); ++i) {
                 if (cs[i].type == CompType::Text) continue;
                 if (rects[i].overlaps(area)) g.add_body(rects[i]);
-                for (Vec2i p : pins[i]) g.add_pin(p);
+                for (Vec2i p : pins[i]) {
+                    g.add_pin(p);
+                    if (std::ranges::none_of(terms, [&](const Term& t) { return t.p == p; })) g.reserve_escape(p, rects[i]);
+                }
             }
             for (auto& w : others) g.add_wire(w);
 
@@ -573,7 +621,10 @@ private:
                 };
                 auto it = std::ranges::min_element(rest, [&](const Term& a, const Term& b) { return dist(a) < dist(b); });
                 auto path = route(g, it->p, it->p, {.multi_goal = true, .goal_box = tree});
-                if (!path) { ok = false; break; }
+                if (!path) {
+                    ok = false;
+                    break;
+                }
                 for (Vec2i q : *path) {
                     g.add_goal(q);
                     tree = {{std::min(tree.min.x, q.x), std::min(tree.min.y, q.y)}, {std::max(tree.max.x, q.x), std::max(tree.max.y, q.y)}};
@@ -745,6 +796,206 @@ public:
         status = failed ? std::format("Tidied {} net(s); {} kept as they were (no clean route)", done, failed)
                         : std::format("Tidied {} net(s)", done);
         return done;
+    }
+
+    // ---- auto-arrange ----------------------------------------------------------------
+    // Lays out the selected components (or the whole circuit when fewer than two are
+    // selected) left-to-right by signal flow, then re-routes every affected net.
+    int arrange() {
+        refresh_cache();
+        ensure_along();
+        const Circuit& c = circ();
+        std::vector<u32> scope;
+        const bool whole = sel.comps.size() < 2;
+        if (whole) { for (u32 i = 0; i < c.comps.size(); ++i) scope.push_back(i); }
+        else scope = sel.comps;
+        // routing nets (wires + touching pins) and flow nets (also joined by tunnel label)
+        const Conn cn = connectivity();
+
+        // A tunnel whose net has exactly one real pin is a satellite: it is left out of the
+        // layout and re-attached directly to that pin afterwards.
+        std::vector<std::vector<std::pair<u32, u32>>> real_pins(cn.nnets); // (comp, port), non-tunnel
+        for (u32 i = 0; i < c.comps.size(); ++i)
+            if (c.comps[i].type != CompType::Tunnel)
+                for (u32 q = 0; q < layouts_[i].ports.size(); ++q) real_pins[cn.port_net[cn.port_begin[i] + q]].push_back({i, q});
+        std::vector<std::pair<u32, std::pair<u32, u32>>> satellites; // tunnel -> anchor pin
+        std::vector<u8> is_satellite(c.comps.size(), 0);
+        for (u32 i : scope) {
+            if (c.comps[i].type != CompType::Tunnel) continue;
+            const auto& rp = real_pins[cn.port_net[cn.port_begin[i]]];
+            if (rp.size() != 1) continue;
+            satellites.push_back({i, rp[0]});
+            is_satellite[i] = 1;
+        }
+
+        std::vector<u32> nodes_of; // graph node -> comp
+        for (u32 i : scope)
+            if (c.comps[i].type != CompType::Text && !is_satellite[i]) nodes_of.push_back(i);
+        if (nodes_of.size() < 2) { status = "Nothing to arrange"; return 0; }
+        if (nodes_of.size() > 5000) { status = "Too many components to auto-arrange (max 5000); select a part"; return 0; }
+        UnionFind flow(std::size_t(cn.nnets));
+        {
+            std::unordered_map<std::string, i32> by_label;
+            for (u32 i = 0; i < c.comps.size(); ++i) {
+                if (c.comps[i].type != CompType::Tunnel || c.comps[i].p.label.empty()) continue;
+                i32 nt = cn.port_net[cn.port_begin[i]];
+                auto [it, fresh] = by_label.try_emplace(c.comps[i].p.label, nt);
+                if (!fresh) flow.unite(u32(it->second), u32(nt));
+            }
+        }
+        std::vector<u8> net_has_out(cn.nnets, 0);
+        for (u32 i = 0; i < c.comps.size(); ++i)
+            for (u32 q = 0; q < layouts_[i].ports.size(); ++q)
+                if (layouts_[i].ports[q].dir == PortDir::Out && c.comps[i].type != CompType::Tunnel)
+                    net_has_out[cn.port_net[cn.port_begin[i] + q]] = 1;
+
+        // new orientation: everything faces east (left-to-right flow), tunnels face their net
+        std::vector<Component> nc(c.comps.begin(), c.comps.end());
+        for (u32 i : nodes_of) {
+            Component& k = nc[i];
+            if (k.type == CompType::Tunnel) k.facing = net_has_out[cn.port_net[cn.port_begin[i]]] ? 0 : 2;
+            else if ((info(k.type).flags & PF_FACING) && k.type != CompType::Power && k.type != CompType::Ground) k.facing = 0;
+        }
+
+        // graph
+        std::vector<LNode> ln(nodes_of.size());
+        std::vector<Rect> rel(nodes_of.size()); // body relative to pos
+        for (u32 v = 0; v < nodes_of.size(); ++v) {
+            const u32 i = nodes_of[v];
+            Component k = nc[i];
+            k.pos = {};
+            rel[v] = world_rect(k, layouts_[i].body);
+            const bool labeled = !k.p.label.empty() && k.type != CompType::Tunnel;
+            ln[v].w = rel[v].max.x - rel[v].min.x;
+            ln[v].h = rel[v].max.y - rel[v].min.y + (labeled ? 1 : 0);
+            ln[v].hint = float(bounds_[i].min.y) + float(bounds_[i].min.x) * 1e-4f;
+            switch (k.type) {
+            case CompType::PinIn: case CompType::Clock: case CompType::Button: ln[v].pin = 1; break;
+            case CompType::PinOut: case CompType::LED: case CompType::SevenSeg: case CompType::HexDisplay:
+            case CompType::LedMatrix: case CompType::Probe: ln[v].pin = 2; break;
+            default: break;
+            }
+        }
+        std::vector<LEdge> le;
+        {
+            struct End { u32 node; PortDir dir; };
+            std::unordered_map<u32, std::vector<End>> by_net;
+            for (u32 v = 0; v < nodes_of.size(); ++v) {
+                const u32 i = nodes_of[v];
+                for (u32 q = 0; q < layouts_[i].ports.size(); ++q)
+                    by_net[flow.find(u32(cn.port_net[cn.port_begin[i] + q]))].push_back({v, layouts_[i].ports[q].dir});
+            }
+            for (auto& [_, ends] : by_net) {
+                const bool has_out = std::ranges::any_of(ends, [](const End& e) { return e.dir == PortDir::Out; });
+                for (auto& d : ends) {
+                    const bool driver = has_out ? d.dir == PortDir::Out : d.dir == PortDir::InOut;
+                    if (!driver) continue;
+                    for (auto& t : ends) {
+                        const bool sink = has_out ? t.dir != PortDir::Out : t.dir == PortDir::In;
+                        if (sink && t.node != d.node) le.push_back({d.node, t.node});
+                    }
+                }
+            }
+        }
+        const auto tl = layered_layout(ln, le);
+
+        // place: keep the arrangement where the scope was
+        Vec2i origin{std::numeric_limits<i32>::max(), std::numeric_limits<i32>::max()};
+        for (u32 i : nodes_of) { origin.x = std::min(origin.x, bounds_[i].min.x); origin.y = std::min(origin.y, bounds_[i].min.y); }
+        for (u32 v = 0; v < nodes_of.size(); ++v) {
+            Component& k = nc[nodes_of[v]];
+            const bool labeled = !k.p.label.empty() && k.type != CompType::Tunnel;
+            k.pos = origin + tl[v] + Vec2i{0, labeled ? 1 : 0} - rel[v].min;
+        }
+        for (auto& [t, anchor] : satellites) { // tunnels sit on their pin, flag pointing away
+            const auto [ai, aq] = anchor;
+            Component& tn = nc[t];
+            tn.pos = to_world(nc[ai], layouts_[ai].ports[aq].off);
+            const Rect r = world_rect(nc[ai], layouts_[ai].body);
+            tn.facing = tn.pos.x <= r.min.x ? 2 : tn.pos.x >= r.max.x ? 0 : tn.pos.y <= r.min.y ? 3 : 1;
+        }
+        if (whole) { // text labels in a row above the arrangement
+            i32 tx = origin.x;
+            for (u32 i = 0; i < nc.size(); ++i)
+                if (nc[i].type == CompType::Text) {
+                    nc[i].pos = {tx, origin.y - 3};
+                    tx += i32(nc[i].p.label.size()) / 2 + 4;
+                }
+        }
+
+        // re-route every net touching a moved component
+        std::vector<u8> affected(cn.nnets, 0);
+        for (u32 i : scope)
+            for (u32 q = 0; q < layouts_[i].ports.size(); ++q) affected[cn.port_net[cn.port_begin[i] + q]] = 1;
+        struct Term { Vec2i p; bool out; };
+        std::vector<std::vector<Term>> terms(cn.nnets);
+        for (u32 i = 0; i < nc.size(); ++i)
+            for (u32 q = 0; q < layouts_[i].ports.size(); ++q) {
+                i32 nt = cn.port_net[cn.port_begin[i] + q];
+                if (!affected[nt]) continue;
+                Vec2i wp = to_world(nc[i], layouts_[i].ports[q].off);
+                if (std::ranges::none_of(terms[nt], [&](const Term& t) { return t.p == wp; }))
+                    terms[nt].push_back({wp, layouts_[i].ports[q].dir == PortDir::Out});
+            }
+        std::vector<Wire> wires;
+        for (u32 w = 0; w < c.wires.size(); ++w) if (!affected[cn.wire_net[w]]) wires.push_back(c.wires[w]);
+        std::vector<Rect> rects(nc.size());
+        std::vector<std::vector<Vec2i>> pins(nc.size());
+        for (u32 i = 0; i < nc.size(); ++i) {
+            rects[i] = world_rect(nc[i], layouts_[i].body);
+            for (auto& pt : layouts_[i].ports) pins[i].push_back(to_world(nc[i], pt.off));
+        }
+        std::vector<i32> todo;
+        for (i32 nt = 0; nt < cn.nnets; ++nt) if (affected[nt] && terms[nt].size() >= 2) todo.push_back(nt);
+        auto span_of = [&](i32 nt) {
+            Rect b{terms[nt][0].p, terms[nt][0].p};
+            for (auto& t : terms[nt]) b = {{std::min(b.min.x, t.p.x), std::min(b.min.y, t.p.y)}, {std::max(b.max.x, t.p.x), std::max(b.max.y, t.p.y)}};
+            return b;
+        };
+        std::ranges::stable_sort(todo, [&](i32 a, i32 b) {
+            Rect ra = span_of(a), rb = span_of(b);
+            return (ra.max.x - ra.min.x) + (ra.max.y - ra.min.y) < (rb.max.x - rb.min.x) + (rb.max.y - rb.min.y);
+        });
+        int fallback = 0, auto_label = 0;
+        std::vector<Component> tunnels;
+        std::unordered_set<std::string> labels;
+        for (auto& k : nc) if (k.type == CompType::Tunnel) labels.insert(k.p.label);
+        for (i32 nt : todo) {
+            if (auto r = route_net(terms[nt], span_of(nt), rects, pins, wires)) {
+                wires.insert(wires.end(), r->begin(), r->end());
+            } else { // no clean route: join the pins with same-label tunnels (exact, can't short anything)
+                ++fallback;
+                std::string label;
+                do label = std::format("net{}", ++auto_label); while (labels.contains(label));
+                labels.insert(label);
+                for (auto& t : terms[nt]) {
+                    Component tn = make_component(CompType::Tunnel);
+                    tn.p.label = label;
+                    tn.pos = t.p;
+                    // match the pin's width and point the flag away from its component
+                    for (u32 i = 0; i < nc.size(); ++i) {
+                        auto it = std::ranges::find(pins[i], t.p);
+                        if (it == pins[i].end()) continue;
+                        const Rect& r = rects[i];
+                        tn.facing = t.p.x <= r.min.x ? 2 : t.p.x >= r.max.x ? 0 : t.p.y <= r.min.y ? 3 : 1;
+                        tn.p.width = std::max<u8>(1, layouts_[i].ports[std::size_t(it - pins[i].begin())].width);
+                        break;
+                    }
+                    tunnels.push_back(tn);
+                }
+            }
+        }
+
+        checkpoint();
+        circ().comps = std::move(nc);
+        for (auto& t : tunnels) circ().add(t);
+        circ().wires = std::move(wires);
+        sel.wires.clear();
+        normalize_wires();
+        touch();
+        status = std::format("Arranged {} component(s) in {} net(s){}", nodes_of.size(), todo.size(),
+                             fallback ? std::format("; {} net(s) joined with tunnels (no clean route)", fallback) : "");
+        return int(nodes_of.size());
     }
 
     // ---- circuits ------------------------------------------------------------------

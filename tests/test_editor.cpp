@@ -306,11 +306,71 @@ static void test_tidy() {
     CHECK(and_works(ed.proj), "works after scoped tidy");
 }
 
+// Every output-like port value, keyed by component uid (positions change, uids don't).
+static std::map<std::pair<u32, u32>, Value> snapshot_values(const Project& p) {
+    auto nl = compile(p, 1);
+    Engine eng;
+    eng.load(nl);
+    eng.settle();
+    std::map<std::pair<u32, u32>, Value> out;
+    const Circuit& c = p.circuits[p.main];
+    for (u32 k = 0; k < c.comps.size(); ++k) {
+        Layout L = layout_of(c.comps[k], &p);
+        for (u32 q = 0; q < L.ports.size(); ++q) out[{c.comps[k].uid, q}] = eng.port_value(nl->instances[0].comp_port[k] + q);
+    }
+    return out;
+}
+
+static bool bodies_disjoint(const Project& p, const Circuit& c) {
+    std::vector<Rect> r;
+    // tunnels are attached to pins on purpose, so they touch their part
+    for (auto& k : c.comps) if (k.type != CompType::Text && k.type != CompType::Tunnel) r.push_back(world_rect(k, layout_of(k, &p).body));
+    for (std::size_t i = 0; i < r.size(); ++i)
+        for (std::size_t j = i + 1; j < r.size(); ++j)
+            if (r[i].overlaps(r[j])) return false;
+    return true;
+}
+
+static void test_arrange_file(const char* path) {
+    auto p = load_file(path);
+    CHECK(bool(p), "load {}", path);
+    if (!p) return;
+    Editor ed;
+    ed.set_project(*p, path);
+    ed.set_view(ed.proj.main);
+    auto before = snapshot_values(ed.proj);
+    int n = ed.arrange();
+    CHECK(n > 0, "arranged ({})", ed.status);
+    CHECK(ed.status.find("tunnels") == std::string::npos, "{}: all nets routed ({})", path, ed.status);
+    auto nl = compile(ed.proj, 2);
+    CHECK(nl->errors.empty(), "{}: no compile errors after arrange ({})", path, nl->errors.empty() ? "" : nl->errors[0].msg);
+    CHECK(snapshot_values(ed.proj) == before, "{}: every port value unchanged", path);
+    CHECK(bodies_disjoint(ed.proj, ed.circ()), "{}: no overlapping parts", path);
+    CHECK(all_orthogonal(ed.circ()) && wires_avoid_bodies(ed.proj, ed.circ()), "{}: clean wires", path);
+}
+
+static void test_arrange() {
+    test_arrange_file("examples/demo.vsim");
+    test_arrange_file("examples/adder4.vsim");
+    // flow order on the half adder: inputs left of gates left of outputs
+    auto p = load_file("examples/demo.vsim");
+    Editor e2;
+    e2.set_project(*p, "");
+    e2.arrange();
+    auto x_of = [&](std::string_view label) {
+        for (auto& k : e2.circ().comps) if (k.p.label == label) return k.pos.x;
+        return -1;
+    };
+    CHECK(x_of("A") < x_of("Sum") && x_of("B") < x_of("Carry"), "inputs left of outputs");
+    e2.undo();
+    CHECK(e2.circ().comps == p->circuits[0].comps, "arrange is one undo step");
+}
+
 int main() {
     struct T { const char* name; void (*fn)(); };
     T tests[] = {{"build circuit by mouse", test_build_by_mouse}, {"move + undo/redo (wires follow)", test_move_undo_redo},
                  {"live move preview", test_move_preview}, {"rotate/props keep wires", test_rotate_keeps_wires},
-                 {"smart routing", test_smart_route}, {"tidy wires", test_tidy},
+                 {"smart routing", test_smart_route}, {"tidy wires", test_tidy}, {"auto-arrange", test_arrange},
                  {"L-wires + merge", test_l_wire_and_normalize}, {"select/copy/paste/delete", test_select_copy_paste_delete},
                  {"rotate + properties", test_rotate_and_props}, {"subcircuit editing", test_subcircuit_editing}};
     for (auto& t : tests) {

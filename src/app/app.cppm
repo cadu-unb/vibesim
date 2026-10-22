@@ -308,6 +308,7 @@ private:
         else if (cmd == "up") io.AddMouseButtonEvent(0, false);
         else if (cmd == "wait") in >> script_wait_;
         else if (cmd == "tidy") { ws.ed.sel.clear(); ws.ed.tidy_wires(); }
+        else if (cmd == "arrange") { ws.ed.sel.clear(); ws.ed.arrange(); ws.fit_request = true; }
         else if (cmd == "place") {
             std::string rest;
             std::getline(in >> std::ws, rest);
