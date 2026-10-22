@@ -51,7 +51,8 @@ public:
     std::string status;           // last action message
 
     // interaction state (read by UI for overlays)
-    enum class Drag { None, Marquee, Move, Wire, Poke };
+    // Branch: pressed on an unselected wire; dragging starts a wire there, a click selects it.
+    enum class Drag { None, Marquee, Move, Wire, Poke, Branch };
     Drag drag = Drag::None;
     Vec2d press, cur;             // world coords
     Vec2i wire_from, wire_to;
@@ -60,6 +61,12 @@ public:
     i32 hover_comp = -1;
     Vec2i hover_grid;
     bool hover_port = false;
+    Vec2i hover_point;            // connection point under the pointer (valid when hover_port)
+    bool wire_snapped = false;    // the wire being drawn ends on a pin or wire end
+    // Pointer tolerances in world units. The UI sets them from screen pixels every frame so
+    // targets keep the same on-screen size at any zoom.
+    double pick_radius = 0.45;    // pins and wire ends
+    double click_slop = 0.25;     // movement that still counts as a click
     bool smart_wires = true;   // route new wires around components (A*)
     bool force_simple = false; // set by the UI while Alt is held: plain L-shaped wires
 
@@ -133,7 +140,8 @@ public:
         }
         return -1;
     }
-    i32 hit_wire(Vec2d p, double tol = 0.35) {
+    i32 hit_wire(Vec2d p) { return hit_wire(p, std::min(pick_radius * 0.8, 0.5)); }
+    i32 hit_wire(Vec2d p, double tol) {
         auto& ws = circ().wires;
         for (i32 i = i32(ws.size()) - 1; i >= 0; --i) {
             const Wire& w = ws[i];
@@ -146,10 +154,24 @@ public:
     // A connection point (port or wire end/body) at grid point g?
     bool is_connection_point(Vec2i g) {
         refresh_cache();
-        if (port_points_.contains(g)) return true;
-        for (auto& w : circ().wires) if (w.a == g || w.b == g) return true;
-        return false;
+        return points_.contains(g);
     }
+    // Nearest pin or wire end within pick_radius of p.
+    std::optional<Vec2i> nearest_connection(Vec2d p) {
+        refresh_cache();
+        const double r = pick_radius;
+        std::optional<Vec2i> best;
+        double bd = r * r;
+        for (i32 y = i32(std::ceil(p.y - r)); y <= i32(std::floor(p.y + r)); ++y)
+            for (i32 x = i32(std::ceil(p.x - r)); x <= i32(std::floor(p.x + r)); ++x) {
+                const double d = (x - p.x) * (x - p.x) + (y - p.y) * (y - p.y);
+                if (d <= bd && points_.contains({x, y})) { bd = d; best = Vec2i{x, y}; }
+            }
+        return best;
+    }
+    // Pins with nothing attached, and wire ends that connect to nothing (viewed circuit).
+    const std::vector<Vec2i>& open_ports() { refresh_cache(); return open_ports_; }
+    const std::vector<Vec2i>& dangling_ends() { refresh_cache(); return dangling_; }
     bool is_port(Vec2i g) { refresh_cache(); return port_points_.contains(g); }
 
     static Vec2i snap(Vec2d p) { return {i32(std::lround(p.x)), i32(std::lround(p.y))}; }
@@ -159,10 +181,18 @@ public:
         cur = p;
         hover_grid = snap(p);
         hover_comp = hit_comp(p);
-        double dx = p.x - hover_grid.x, dy = p.y - hover_grid.y;
-        hover_port = dx * dx + dy * dy < 0.2 && is_connection_point(hover_grid);
+        const auto near = nearest_connection(p);
+        hover_port = near.has_value();
+        if (near) hover_point = *near;
+        if (drag == Drag::Branch && std::hypot(p.x - press.x, p.y - press.y) > click_slop) {
+            start_wire(branch_from_);
+            sel.clear();
+        }
         if (drag == Drag::Wire) {
-            Vec2i g = snap(p);
+            // snap to a nearby pin or wire end, so the drop doesn't need pixel precision
+            const auto target = near && *near != wire_from ? near : std::nullopt;
+            wire_snapped = target.has_value();
+            Vec2i g = target.value_or(snap(p));
             if (!wire_dir_set && (g.x != wire_from.x || g.y != wire_from.y)) {
                 wire_h_first = std::abs(g.x - wire_from.x) >= std::abs(g.y - wire_from.y);
                 wire_dir_set = true;
@@ -179,7 +209,7 @@ public:
     void mouse_down(Vec2d p, bool shift, bool ctrl, bool double_click) {
         press = cur = p;
         Vec2i g = snap(p);
-        const bool near_point = std::hypot(p.x - g.x, p.y - g.y) < 0.4;
+        click_toggle_ = -1;
         switch (tool) {
         case Tool::Place: place_at(g); return;
         case Tool::Wire: start_wire(g); return;
@@ -192,12 +222,14 @@ public:
             if (k.type == CompType::SubCircuit) { events.push_back({EditorEvent::Drill, u32(c)}); return; }
             if (k.type == CompType::RAM || k.type == CompType::ROM) { events.push_back({EditorEvent::OpenMemory, u32(c)}); return; }
         }
-        if (near_point && is_connection_point(g) && !(c >= 0 && sel.has_comp(u32(c)) && !is_port(g))) {
-            start_wire(g);
+        if (auto pt = nearest_connection(p); pt && !(c >= 0 && sel.has_comp(u32(c)) && !is_port(*pt))) {
+            start_wire(*pt);
             return;
         }
         if (c >= 0) {
             if (shift || ctrl) { Selection::toggle(sel.comps, u32(c)); return; }
+            // a plain click on a 1-bit input pin toggles it (decided on release)
+            if (const Component& k = circ().comps[c]; k.type == CompType::PinIn && k.p.width == 1) click_toggle_ = c;
             if (!sel.has_comp(u32(c))) { sel.clear(); sel.comps.push_back(u32(c)); }
             drag = Drag::Move;
             move_delta = {};
@@ -206,7 +238,14 @@ public:
         i32 w = hit_wire(p);
         if (w >= 0) {
             if (shift || ctrl) { Selection::toggle(sel.wires, u32(w)); return; }
-            if (!sel.has_wire(u32(w))) { sel.clear(); sel.wires.push_back(u32(w)); }
+            if (!sel.has_wire(u32(w))) {
+                // dragging from an unselected wire branches off it; a click selects it
+                const Wire& ww = circ().wires[w];
+                branch_from_ = {std::clamp(i32(std::lround(p.x)), ww.a.x, ww.b.x), std::clamp(i32(std::lround(p.y)), ww.a.y, ww.b.y)};
+                branch_wire_ = w;
+                drag = Drag::Branch;
+                return;
+            }
             drag = Drag::Move;
             move_delta = {};
             return;
@@ -219,18 +258,28 @@ public:
         cur = p;
         switch (drag) {
         case Drag::Wire: finish_wire(); break;
-        case Drag::Move: if (move_delta != Vec2i{}) move_selection(move_delta); break;
+        case Drag::Move:
+            if (move_delta != Vec2i{}) move_selection(move_delta);
+            else if (click_toggle_ >= 0 && click_toggle_ < i32(circ().comps.size()) && std::hypot(p.x - press.x, p.y - press.y) <= click_slop) {
+                Component& k = circ().comps[click_toggle_];
+                k.p.value ^= 1;
+                events.push_back({EditorEvent::Poke, u32(click_toggle_), k.p.value});
+            }
+            break;
+        case Drag::Branch: sel.clear(); sel.wires.push_back(u32(branch_wire_)); break;
         case Drag::Marquee: marquee_select(); break;
         case Drag::Poke: if (poke_button_ >= 0) events.push_back({EditorEvent::Button, u32(poke_button_), 0}); poke_button_ = -1; break;
         case Drag::None: break;
         }
         drag = Drag::None;
         move_delta = {};
+        click_toggle_ = -1;
+        wire_snapped = false;
         preview_.reset();
     }
 
     void cancel() {
-        if (drag != Drag::None) { drag = Drag::None; move_delta = {}; preview_.reset(); return; }
+        if (drag != Drag::None) { drag = Drag::None; move_delta = {}; wire_snapped = false; preview_.reset(); return; }
         if (tool != Tool::Select) { tool = Tool::Select; return; }
         sel.clear();
     }
@@ -1126,6 +1175,11 @@ private:
     std::vector<Layout> layouts_;
     std::vector<Rect> bounds_;
     std::unordered_set<Vec2i, Vec2iHash> port_points_;
+    std::unordered_set<Vec2i, Vec2iHash> points_; // ports and wire ends: where a wire can start or snap
+    std::vector<Vec2i> open_ports_, dangling_;
+    i32 click_toggle_ = -1;
+    Vec2i branch_from_;
+    i32 branch_wire_ = -1;
     i32 poke_button_ = -1;
     std::optional<Preview> preview_;
     u64 preview_counter_ = 0;
@@ -1158,6 +1212,34 @@ private:
             layouts_.push_back(layout_of(k, &proj));
             bounds_.push_back(world_rect(k, layouts_.back().body));
             for (auto& p : layouts_.back().ports) port_points_.insert(to_world(k, p.off));
+        }
+        // connection status of every pin and wire end, for the canvas markers
+        enum : u8 { PORT = 1, PORT2 = 2, END = 4, END2 = 8, BODY = 16 };
+        std::unordered_map<Vec2i, u8, Vec2iHash> st;
+        for (std::size_t i = 0; i < cs.size(); ++i)
+            for (auto& p : layouts_[i].ports) {
+                u8& f = st[to_world(cs[i], p.off)];
+                f |= (f & PORT) ? PORT2 : PORT;
+            }
+        const auto& ws = circ().wires;
+        for (auto& w : ws)
+            for (Vec2i e : {w.a, w.b}) {
+                u8& f = st[e];
+                f |= (f & END) ? END2 : END;
+            }
+        for (auto& w : ws) { // points lying inside another wire (T-junctions, pins on a wire)
+            const Vec2i d{w.b.x > w.a.x ? 1 : 0, w.b.y > w.a.y ? 1 : 0};
+            if (d == Vec2i{}) continue;
+            for (Vec2i q = w.a + d; q != w.b; q = q + d)
+                if (auto it = st.find(q); it != st.end()) it->second |= BODY;
+        }
+        points_.clear();
+        open_ports_.clear();
+        dangling_.clear();
+        for (auto& [p, f] : st) {
+            points_.insert(p);
+            if ((f & PORT) && !(f & (PORT2 | END | BODY))) open_ports_.push_back(p);
+            if ((f & END) && !(f & (END2 | PORT | BODY))) dangling_.push_back(p);
         }
     }
 

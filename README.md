@@ -40,12 +40,13 @@ Scripts drive the UI one command per frame: `move/click/dblclick X Y` (world coo
 
 | Action | How |
 |---|---|
+| Tools | **1** Select, **2** Wire, **3** Poke (also on the toolbar) |
 | Place a component | click it in **Components**, then click on the canvas (R rotates, Esc stops) |
-| Draw a wire | drag from a pin or wire end (Select tool) or anywhere with the Wire tool (3). The route goes around parts and never touches unrelated pins or runs along other wires; hold **Alt** for a plain L-shape (View → Smart wire routing toggles it) |
-| Select / move | click, Shift/Ctrl+click, or drag a marquee; drag to move (live rubber-band preview); arrow keys nudge. Wires attached to moved, rotated or resized parts follow: each run is traced back to its junction/pin and re-routed, or translated unchanged if both ends move together |
+| Draw a wire | drag from a pin, a wire end or anywhere along an unselected wire (Select tool), or from anywhere with the Wire tool (2). Free pins show as small rings and light up while you drag; the drop snaps to a pin or wire end within about 11 px. Wire ends that connect to nothing show as orange dots. The route goes around parts and never touches unrelated pins or runs along other wires; hold **Alt** for a plain L-shape (View → Smart wire routing toggles it) |
+| Select / move | click, Shift/Ctrl+click, or drag a marquee; drag a part to move it (live rubber-band preview); to move a wire, click it first, then drag it; arrow keys nudge. Wires attached to moved, rotated or resized parts follow: each run is traced back to its junction/pin and re-routed, or translated unchanged if both ends move together |
 | Tidy wiring | **Tidy** (toolbar) or Ctrl+L: re-routes the selected nets, or every net if nothing is selected, as clean trees from each net's driver; connectivity is preserved, and a net that can't be routed cleanly keeps its old wiring. One undo step |
 | Auto-arrange | **Arrange** (toolbar) or Ctrl+Shift+L: lays out the selection (2+ parts) or the whole circuit left-to-right by signal flow (inputs and clocks first, outputs and displays last, crossings reduced), turns parts to face east, keeps tunnels attached to their pins, and re-routes the wiring. Connectivity is preserved exactly; a net that can't be routed is joined with auto-labelled tunnels. One undo step |
-| Toggle inputs | Poke tool (1): click input pins; multi-bit pins open a hex value editor; hold buttons |
+| Toggle inputs | click a 1-bit input pin (Select tool), or use the Poke tool (3): it also edits multi-bit pins in a hex editor and holds buttons |
 | Pan / zoom | **Touchpad:** two-finger scroll pans, pinch or Ctrl+scroll zooms. **Mouse:** wheel zooms at the cursor; middle or right drag, or Space+drag, pans. F fits, 0 resets. View → Scrolling overrides the touchpad/wheel auto-detection |
 | Subcircuits | **Circuits** panel: add, rename (right-click), set main; place from the palette; double-click an instance to open it live |
 | RAM / ROM contents | double-click, or Properties → Edit contents (load/save Logisim `v2.0 raw` images) |

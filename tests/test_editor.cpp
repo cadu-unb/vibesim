@@ -366,13 +366,68 @@ static void test_arrange() {
     CHECK(e2.circ().comps == p->circuits[0].comps, "arrange is one undo step");
 }
 
+
+static void test_canvas_pointer() {
+    // loose drops: with an 11 px pick radius at low zoom, presses and drops near a pin snap to it
+    Editor ed;
+    place(ed, CompType::PinIn, 0, 9);
+    place(ed, CompType::PinIn, 0, 11);
+    place(ed, CompType::And, 10, 10);
+    place(ed, CompType::PinOut, 16, 10);
+    CHECK(ed.open_ports().size() == 6, "unwired circuit has 6 free pins ({})", ed.open_ports().size());
+    ed.pick_radius = 0.8;
+    drag(ed, at(0.5, 9.4), at(6.6, 8.6));
+    drag(ed, at(-0.4, 11.5), at(5.5, 11.3));
+    drag(ed, at(10.6, 10.3), at(15.4, 9.5));
+    CHECK(and_works(ed.proj), "snapped wires connect ({} wires)", ed.circ().wires.size());
+    CHECK(ed.open_ports().empty(), "no free pins left ({})", ed.open_ports().size());
+    CHECK(ed.dangling_ends().empty(), "no dangling wire ends");
+    ed.pick_radius = 0.45;
+
+    // a plain click on a 1-bit input toggles it; a drag moves it instead
+    const Rect r = ed.bounds()[0];
+    const Vec2d mid{(r.min.x + r.max.x) / 2.0, (r.min.y + r.max.y) / 2.0};
+    CHECK(!ed.nearest_connection(mid), "input body centre is not on a pin");
+    ed.events.clear();
+    click(ed, mid);
+    CHECK(ed.circ().comps[0].p.value == 1, "click toggled the input");
+    CHECK(ed.events.size() == 1 && ed.events[0].kind == EditorEvent::Poke && ed.events[0].value == 1, "poke event sent");
+    CHECK(ed.sel.comps.size() == 1 && ed.sel.comps[0] == 0, "clicked input is selected");
+    click(ed, mid, true);
+    CHECK(ed.circ().comps[0].p.value == 1, "shift-click does not toggle");
+    ed.sel.clear();
+    ed.events.clear();
+    drag(ed, mid, {mid.x, mid.y - 3});
+    CHECK(ed.circ().comps[0].p.value == 1 && ed.events.empty(), "dragging an input does not toggle it");
+    CHECK(ed.circ().comps[0].pos == (Vec2i{0, 6}), "dragging moved it");
+    CHECK(and_works(ed.proj), "wires followed the moved input");
+
+    // dragging from the middle of an unselected wire branches off it; a click selects it
+    const std::size_t nw = ed.circ().wires.size();
+    ed.sel.clear();
+    click(ed, at(13, 10));
+    CHECK(ed.sel.wires.size() == 1 && ed.sel.comps.empty() && ed.circ().wires.size() == nw, "click on a wire selects it");
+    ed.sel.clear();
+    drag(ed, at(13.1, 10.1), at(13, 14));
+    CHECK(ed.circ().wires.size() > nw, "drag from a wire body drew a branch ({} -> {} wires)", nw, ed.circ().wires.size());
+    const auto& dg = ed.dangling_ends();
+    CHECK(dg.size() == 1 && dg[0] == (Vec2i{13, 14}), "the branch's free end is reported as dangling");
+    place(ed, CompType::LED, 13, 14);
+    CHECK(ed.dangling_ends().empty(), "an LED on the end connects it");
+    Sim s(ed.proj);
+    s.set(0, 1);
+    s.set(1, 1);
+    CHECK(s.get(4).v == 1, "branch carries the AND output to the LED");
+}
+
 int main() {
     struct T { const char* name; void (*fn)(); };
     T tests[] = {{"build circuit by mouse", test_build_by_mouse}, {"move + undo/redo (wires follow)", test_move_undo_redo},
                  {"live move preview", test_move_preview}, {"rotate/props keep wires", test_rotate_keeps_wires},
                  {"smart routing", test_smart_route}, {"tidy wires", test_tidy}, {"auto-arrange", test_arrange},
                  {"L-wires + merge", test_l_wire_and_normalize}, {"select/copy/paste/delete", test_select_copy_paste_delete},
-                 {"rotate + properties", test_rotate_and_props}, {"subcircuit editing", test_subcircuit_editing}};
+                 {"rotate + properties", test_rotate_and_props}, {"subcircuit editing", test_subcircuit_editing},
+                 {"canvas pointer (snap, click-toggle, branch)", test_canvas_pointer}};
     for (auto& t : tests) {
         int before = g_fail;
         t.fn();

@@ -490,6 +490,17 @@ void draw_overlays(Workspace& ws, const View& v) {
             if (r.max.x + 3 < w0.x || r.min.x - 3 > w1.x || r.max.y + 3 < w0.y || r.min.y - 3 > w1.y) continue;
             draw_component_overlay(ws, v, i, cs[i], lays[i], r);
         }
+        // connection markers: hollow rings on free pins, orange dots on wire ends that go nowhere
+        if (ed.drag != Editor::Drag::Move) {
+            auto visible = [&](Vec2i p) { return p.x >= w0.x - 1 && p.x <= w1.x + 1 && p.y >= w0.y - 1 && p.y <= w1.y + 1; };
+            const float r = float(std::clamp(0.17 * v.zoom, 2.5, 7.0));
+            const bool wiring = ed.drag == Editor::Drag::Wire;
+            const ImU32 ring = wiring ? g_col.accent : (g_col.text_dim & 0x00ffffff) | 0xc0000000;
+            for (Vec2i p : ed.open_ports())
+                if (visible(p)) dl->AddCircle(v.to_screen(p), wiring ? r * 1.3f : r, ring, 0, wiring ? 2.f : 1.5f);
+            for (Vec2i p : ed.dangling_ends())
+                if (visible(p)) dl->AddCircleFilled(v.to_screen(p), r, IM_COL32(255, 160, 48, 255));
+        }
     }
 
     // compile errors in this circuit
@@ -519,15 +530,26 @@ void draw_overlays(Workspace& ws, const View& v) {
         }
     }
     // hover
-    if (ed.drag == Editor::Drag::None && ImGui::IsItemHovered()) {
-        if (ed.hover_port) dl->AddCircle(v.to_screen(ed.hover_grid), float(std::max(5.0, 0.45 * v.zoom)), g_col.accent, 0, 2.f);
+    const bool canvas_hovered = ImGui::IsItemHovered();
+    if (ed.drag == Editor::Drag::None && canvas_hovered) {
+        const bool wiring_tool = ed.tool == Tool::Select || ed.tool == Tool::Wire;
+        if (ed.hover_port && wiring_tool) {
+            dl->AddCircle(v.to_screen(ed.hover_point), float(std::max(6.0, 0.45 * v.zoom)), g_col.accent, 0, 2.f);
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        }
         else if (ed.tool == Tool::Select && ed.hover_comp >= 0 && !ed.sel.has_comp(u32(ed.hover_comp))) {
             const Rect& r = bnds[ed.hover_comp];
             ImVec2 a = v.to_screen(r.min), q = v.to_screen(r.max);
             dl->AddRect({a.x - 4, a.y - 4}, {q.x + 4, q.y + 4}, g_col.hover, 4, 0, 1.f);
         }
-        if (ed.tool == Tool::Poke && ed.hover_comp >= 0) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        if (ed.hover_comp >= 0 && !ed.hover_port) {
+            const Component& k = cs[ed.hover_comp];
+            const bool toggles = ed.tool == Tool::Poke || (ed.tool == Tool::Select && k.type == CompType::PinIn && k.p.width == 1);
+            if (toggles) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            else if (ed.tool == Tool::Select) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+        }
     }
+    if (ed.drag == Editor::Drag::Move) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
     // marquee
     if (ed.drag == Editor::Drag::Marquee) {
         ImVec2 a = v.to_screen(float(ed.press.x), float(ed.press.y)), q = v.to_screen(float(ed.cur.x), float(ed.cur.y));
@@ -540,6 +562,10 @@ void draw_overlays(Workspace& ws, const View& v) {
         for (auto& w : ed.wire_preview())
             dl->AddLine(v.to_screen(w.a), v.to_screen(w.b), g_col.accent, float(std::max(2.0, 0.2 * v.zoom)));
         dl->AddCircleFilled(v.to_screen(ed.wire_from), float(std::max(3.0, 0.25 * v.zoom)), g_col.accent);
+        if (ed.wire_snapped) { // the drop lands on this pin / wire end
+            dl->AddCircleFilled(v.to_screen(ed.wire_to), float(std::max(4.0, 0.3 * v.zoom)), g_col.accent);
+            dl->AddCircle(v.to_screen(ed.wire_to), float(std::max(8.0, 0.6 * v.zoom)), g_col.accent, 0, 2.f);
+        }
     }
     // placement ghost
     if (ed.tool == Tool::Place && ImGui::IsItemHovered()) {
@@ -671,6 +697,8 @@ void canvas_window(Workspace& ws) {
 
     // editor input (Alt while drawing = plain L-shaped wire, no routing)
     ed.force_simple = io.KeyAlt;
+    ed.pick_radius = std::clamp(11.0 * ws.ui_scale / ws.cam.zoom, 0.45, 3.0); // ~11 px targets
+    ed.click_slop = 4.0 * ws.ui_scale / ws.cam.zoom;
     if (hovered || ed.drag != Editor::Drag::None) ed.mouse_move(mw);
     if (hovered && !space && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         ed.mouse_down(mw, io.KeyShift, io.KeyCtrl, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
@@ -1013,9 +1041,9 @@ void properties_window(Workspace& ws) {
     } else {
         ImGui::TextDisabled("Nothing selected.");
         ImGui::Spacing();
-        ImGui::TextWrapped("Pick a component on the left and click to place it. Drag from a pin or wire end to draw wires "
-                           "(they route around parts; hold Alt for a plain L). Moving parts drags their wires along. "
-                           "Use the hand tool (1) to toggle inputs.");
+        ImGui::TextWrapped("Pick a component on the left and click to place it. Drag from a pin or anywhere on a wire to draw a wire "
+                           "(it routes around parts; hold Alt for a plain L). Click an input pin to toggle it. "
+                           "Free pins show as rings, wire ends that connect to nothing as orange dots.");
     }
     ImGui::End();
 }
@@ -1279,11 +1307,11 @@ void toolbar(Workspace& ws) {
     Editor& ed = ws.ed;
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {10, 5});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {4, 4});
-    if (tool_button("Select", ed.tool == Tool::Select, "Select / move / wire from pins (2)")) ed.select_tool(Tool::Select);
+    if (tool_button("Select", ed.tool == Tool::Select, "Select, move, draw wires from pins or wires, click inputs to toggle (1)")) ed.select_tool(Tool::Select);
     ImGui::SameLine();
-    if (tool_button("Wire", ed.tool == Tool::Wire, "Draw wires (3)")) ed.select_tool(Tool::Wire);
+    if (tool_button("Wire", ed.tool == Tool::Wire, "Draw wires from anywhere (2)")) ed.select_tool(Tool::Wire);
     ImGui::SameLine();
-    if (tool_button("Poke", ed.tool == Tool::Poke, "Toggle inputs, press buttons (1)")) ed.select_tool(Tool::Poke);
+    if (tool_button("Poke", ed.tool == Tool::Poke, "Poke: toggle inputs, press buttons, open memories (3)")) ed.select_tool(Tool::Poke);
     ImGui::SameLine(0, 18);
     if (tool_button(ws.running ? "Pause" : "Run", ws.running, "Run / pause the clock (Ctrl+K)", {70, 0})) set_running(ws, !ws.running);
     ImGui::SameLine();
@@ -1402,9 +1430,9 @@ void shortcuts(Workspace& ws) {
     if (ImGui::IsKeyPressed(ImGuiKey_Delete) || ImGui::IsKeyPressed(ImGuiKey_Backspace)) ed.delete_selection();
     if (ImGui::IsKeyPressed(ImGuiKey_R)) ed.rotate_selection(io.KeyShift ? 3 : 1);
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ed.cancel();
-    if (ImGui::IsKeyPressed(ImGuiKey_1)) ed.select_tool(Tool::Poke);
-    if (ImGui::IsKeyPressed(ImGuiKey_2)) ed.select_tool(Tool::Select);
-    if (ImGui::IsKeyPressed(ImGuiKey_3)) ed.select_tool(Tool::Wire);
+    if (ImGui::IsKeyPressed(ImGuiKey_1)) ed.select_tool(Tool::Select);
+    if (ImGui::IsKeyPressed(ImGuiKey_2)) ed.select_tool(Tool::Wire);
+    if (ImGui::IsKeyPressed(ImGuiKey_3)) ed.select_tool(Tool::Poke);
     if (ImGui::IsKeyPressed(ImGuiKey_F)) ws.fit_request = true;
     if (ImGui::IsKeyPressed(ImGuiKey_G)) ws.grid = !ws.grid;
     if (ImGui::IsKeyPressed(ImGuiKey_0)) ws.cam.zoom = 14;
