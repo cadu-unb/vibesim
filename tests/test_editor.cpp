@@ -367,6 +367,11 @@ static void test_arrange() {
 }
 
 
+static Vec2d mid2(Editor& ed, u32 i) {
+    const Rect r = ed.bounds()[i];
+    return {(r.min.x + r.max.x) / 2.0, (r.min.y + r.max.y) / 2.0};
+}
+
 static void test_canvas_pointer() {
     // loose drops: with an 11 px pick radius at low zoom, presses and drops near a pin snap to it
     Editor ed;
@@ -377,9 +382,10 @@ static void test_canvas_pointer() {
     CHECK(ed.open_ports().size() == 6, "unwired circuit has 6 free pins ({})", ed.open_ports().size());
     ed.pick_radius = 0.8;
     drag(ed, at(0.5, 9.4), at(6.6, 8.6));
-    drag(ed, at(-0.4, 11.5), at(5.5, 11.3));
+    drag(ed, at(0.4, 11.5), at(5.5, 11.3)); // just outside the pin body: generous radius
     drag(ed, at(10.6, 10.3), at(15.4, 9.5));
     CHECK(and_works(ed.proj), "snapped wires connect ({} wires)", ed.circ().wires.size());
+    CHECK(ed.circ().comps[1].pos == (Vec2i{0, 11}), "loose presses drew wires, nothing moved");
     CHECK(ed.open_ports().empty(), "no free pins left ({})", ed.open_ports().size());
     CHECK(ed.dangling_ends().empty(), "no dangling wire ends");
     ed.pick_radius = 0.45;
@@ -401,6 +407,17 @@ static void test_canvas_pointer() {
     CHECK(ed.circ().comps[0].p.value == 1 && ed.events.empty(), "dragging an input does not toggle it");
     CHECK(ed.circ().comps[0].pos == (Vec2i{0, 6}), "dragging moved it");
     CHECK(and_works(ed.proj), "wires followed the moved input");
+
+    // zoomed out the pick radius grows, but presses on a part's body still act on the part
+    ed.pick_radius = 1.6;
+    ed.events.clear();
+    click(ed, mid2(ed, 0));
+    CHECK(ed.circ().comps[0].p.value == 0 && ed.events.size() == 1, "zoomed out: click on input body toggles it");
+    const Vec2i gate = ed.circ().comps[2].pos;
+    drag(ed, mid2(ed, 2), {mid2(ed, 2).x, mid2(ed, 2).y + 2});
+    CHECK((ed.circ().comps[2].pos == gate + Vec2i{0, 2}), "zoomed out: dragging a gate body moves it");
+    CHECK(and_works(ed.proj), "still connected after the move");
+    ed.pick_radius = 0.45;
 
     // dragging from the middle of an unselected wire branches off it; a click selects it
     const std::size_t nw = ed.circ().wires.size();

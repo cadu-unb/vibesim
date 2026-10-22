@@ -115,7 +115,7 @@ public:
         ++proj.rev;
         for (auto& c : proj.circuits) ++c.rev;
         if (mark_dirty) dirty = true;
-        cache_rev_ = ~0ull;
+        cache_rev_ = markers_rev_ = ~0ull;
     }
     // Undo snapshots hold only the edited circuit (plus main/view); structural edits that
     // add, remove or rename circuits snapshot the whole project.
@@ -157,9 +157,9 @@ public:
         return points_.contains(g);
     }
     // Nearest pin or wire end within pick_radius of p.
-    std::optional<Vec2i> nearest_connection(Vec2d p) {
+    std::optional<Vec2i> nearest_connection(Vec2d p) { return nearest_connection(p, pick_radius); }
+    std::optional<Vec2i> nearest_connection(Vec2d p, double r) {
         refresh_cache();
-        const double r = pick_radius;
         std::optional<Vec2i> best;
         double bd = r * r;
         for (i32 y = i32(std::ceil(p.y - r)); y <= i32(std::floor(p.y + r)); ++y)
@@ -169,10 +169,19 @@ public:
             }
         return best;
     }
+    // The pin or wire end a press at p would start a wire from. Over a part's body only a
+    // tight radius counts, so presses there still select, move or toggle the part.
+    std::optional<Vec2i> press_point(Vec2d p) {
+        return nearest_connection(p, hit_comp(p) >= 0 ? std::min(pick_radius, 0.45) : pick_radius);
+    }
     // Pins with nothing attached, and wire ends that connect to nothing (viewed circuit).
-    const std::vector<Vec2i>& open_ports() { refresh_cache(); return open_ports_; }
-    const std::vector<Vec2i>& dangling_ends() { refresh_cache(); return dangling_; }
-    bool is_port(Vec2i g) { refresh_cache(); return port_points_.contains(g); }
+    const std::vector<Vec2i>& open_ports() { refresh_markers(); return open_ports_; }
+    const std::vector<Vec2i>& dangling_ends() { refresh_markers(); return dangling_; }
+    bool is_port(Vec2i g) {
+        refresh_cache();
+        auto it = points_.find(g);
+        return it != points_.end() && (it->second & PORT);
+    }
 
     static Vec2i snap(Vec2d p) { return {i32(std::lround(p.x)), i32(std::lround(p.y))}; }
 
@@ -181,7 +190,7 @@ public:
         cur = p;
         hover_grid = snap(p);
         hover_comp = hit_comp(p);
-        const auto near = nearest_connection(p);
+        const auto near = drag == Drag::Wire ? nearest_connection(p) : press_point(p);
         hover_port = near.has_value();
         if (near) hover_point = *near;
         if (drag == Drag::Branch && std::hypot(p.x - press.x, p.y - press.y) > click_slop) {
@@ -222,7 +231,7 @@ public:
             if (k.type == CompType::SubCircuit) { events.push_back({EditorEvent::Drill, u32(c)}); return; }
             if (k.type == CompType::RAM || k.type == CompType::ROM) { events.push_back({EditorEvent::OpenMemory, u32(c)}); return; }
         }
-        if (auto pt = nearest_connection(p); pt && !(c >= 0 && sel.has_comp(u32(c)) && !is_port(*pt))) {
+        if (auto pt = press_point(p); pt && !(c >= 0 && sel.has_comp(u32(c)) && !is_port(*pt))) {
             start_wire(*pt);
             return;
         }
@@ -462,7 +471,7 @@ public:
                     anchor = q;
                     if (pmap.contains(q)) break;
                     auto& eq = ends[q];
-                    if (eq.size() != 2 || port_points_.contains(q) || in_interior(q)) break; // junction, pin or end
+                    if (eq.size() != 2 || (points_.contains(q) && (points_.at(q) & PORT)) || in_interior(q)) break; // junction, pin or end
                     u32 next = eq[0] == w ? eq[1] : eq[0];
                     if (visited[next]) break;
                     w = next;
@@ -1059,7 +1068,7 @@ public:
         view_path = std::move(path);
         sel.clear();
         drag = Drag::None;
-        cache_rev_ = ~0ull;
+        cache_rev_ = markers_rev_ = ~0ull;
     }
     bool rename_circuit(int ci, const std::string& name) {
         if (name.empty() || proj.find(name) >= 0) return false;
@@ -1174,8 +1183,11 @@ private:
     int cache_view_ = -1;
     std::vector<Layout> layouts_;
     std::vector<Rect> bounds_;
-    std::unordered_set<Vec2i, Vec2iHash> port_points_;
-    std::unordered_set<Vec2i, Vec2iHash> points_; // ports and wire ends: where a wire can start or snap
+    // Ports and wire ends (where a wire can start or snap), with how many of each meet there.
+    enum : u8 { PORT = 1, PORT2 = 2, END = 4, END2 = 8 };
+    std::unordered_map<Vec2i, u8, Vec2iHash> points_;
+    u64 markers_rev_ = ~0ull;
+    int markers_view_ = -1;
     std::vector<Vec2i> open_ports_, dangling_;
     i32 click_toggle_ = -1;
     Vec2i branch_from_;
@@ -1205,41 +1217,42 @@ private:
         const auto& cs = circ().comps;
         layouts_.clear();
         bounds_.clear();
-        port_points_.clear();
+        points_.clear();
         layouts_.reserve(cs.size());
         bounds_.reserve(cs.size());
         for (auto& k : cs) {
             layouts_.push_back(layout_of(k, &proj));
             bounds_.push_back(world_rect(k, layouts_.back().body));
-            for (auto& p : layouts_.back().ports) port_points_.insert(to_world(k, p.off));
-        }
-        // connection status of every pin and wire end, for the canvas markers
-        enum : u8 { PORT = 1, PORT2 = 2, END = 4, END2 = 8, BODY = 16 };
-        std::unordered_map<Vec2i, u8, Vec2iHash> st;
-        for (std::size_t i = 0; i < cs.size(); ++i)
-            for (auto& p : layouts_[i].ports) {
-                u8& f = st[to_world(cs[i], p.off)];
+            for (auto& p : layouts_.back().ports) {
+                u8& f = points_[to_world(k, p.off)];
                 f |= (f & PORT) ? PORT2 : PORT;
             }
-        const auto& ws = circ().wires;
-        for (auto& w : ws)
+        }
+        for (auto& w : circ().wires)
             for (Vec2i e : {w.a, w.b}) {
-                u8& f = st[e];
+                u8& f = points_[e];
                 f |= (f & END) ? END2 : END;
             }
-        for (auto& w : ws) { // points lying inside another wire (T-junctions, pins on a wire)
+    }
+
+    // Connection status for the canvas markers; computed on first use after an edit.
+    void refresh_markers() {
+        refresh_cache();
+        if (markers_rev_ == proj.rev && markers_view_ == view) return;
+        markers_rev_ = proj.rev;
+        markers_view_ = view;
+        std::unordered_set<Vec2i, Vec2iHash> on_body; // points lying inside a wire (T-junctions, pins on a wire)
+        for (auto& w : circ().wires) {
             const Vec2i d{w.b.x > w.a.x ? 1 : 0, w.b.y > w.a.y ? 1 : 0};
             if (d == Vec2i{}) continue;
             for (Vec2i q = w.a + d; q != w.b; q = q + d)
-                if (auto it = st.find(q); it != st.end()) it->second |= BODY;
+                if (points_.contains(q)) on_body.insert(q);
         }
-        points_.clear();
         open_ports_.clear();
         dangling_.clear();
-        for (auto& [p, f] : st) {
-            points_.insert(p);
-            if ((f & PORT) && !(f & (PORT2 | END | BODY))) open_ports_.push_back(p);
-            if ((f & END) && !(f & (END2 | PORT | BODY))) dangling_.push_back(p);
+        for (auto& [p, f] : points_) {
+            if ((f & PORT) && !(f & (PORT2 | END)) && !on_body.contains(p)) open_ports_.push_back(p);
+            if ((f & END) && !(f & (END2 | PORT)) && !on_body.contains(p)) dangling_.push_back(p);
         }
     }
 

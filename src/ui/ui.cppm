@@ -697,7 +697,7 @@ void canvas_window(Workspace& ws) {
 
     // editor input (Alt while drawing = plain L-shaped wire, no routing)
     ed.force_simple = io.KeyAlt;
-    ed.pick_radius = std::clamp(11.0 * ws.ui_scale / ws.cam.zoom, 0.45, 3.0); // ~11 px targets
+    ed.pick_radius = std::clamp(11.0 * ws.ui_scale / ws.cam.zoom, 0.45, 1.5); // ~11 px targets
     ed.click_slop = 4.0 * ws.ui_scale / ws.cam.zoom;
     if (hovered || ed.drag != Editor::Drag::None) ed.mouse_move(mw);
     if (hovered && !space && ImGui::IsMouseClicked(ImGuiMouseButton_Left))

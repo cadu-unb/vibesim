@@ -116,7 +116,8 @@ Measured on this machine (Ryzen 5 PRO 4650U laptop), single simulation thread:
 
 - **Edits on very large circuits stall the UI.** Every edit recompiles and rebuilds the scene
   synchronously. On the 400k-component benchmark one edit costs about 0.5 s
-  (compile ~310 ms, scene ~125 ms, undo snapshot + layout refresh ~140 ms). Small and medium
+  (compile ~310 ms, scene ~125 ms, undo snapshot + layout refresh ~140 ms; when zoomed in far enough
+  to show pin markers, their connection status adds ~25 ms on the first frame after the edit). Small and medium
   circuits are unaffected. Making the compile asynchronous is the obvious next step.
 - The benchmark circuit is connected with tunnels, so wire-heavy designs at that scale
   (T-junction scans, wire hit testing) have not been benchmarked.
