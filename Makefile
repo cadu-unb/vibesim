@@ -21,6 +21,10 @@ endif
 
 SDL_CFLAGS := $(shell pkg-config --cflags sdl3)
 SDL_LIBS   := $(shell pkg-config --libs sdl3)
+SYS_LIBS   := -lGL
+ifeq ($(OS),Windows_NT)
+  SYS_LIBS := -lopengl32 -lstdc++exp # std::print needs libstdc++exp on MinGW
+endif
 IMGUI      := third_party/imgui
 INCLUDES   := -I$(IMGUI) -I$(IMGUI)/backends $(SDL_CFLAGS) -Ithird_party
 CXXFLAGS   := $(CXXSTD) $(OPT) $(WARN) $(INCLUDES)
@@ -54,8 +58,8 @@ IMPL_sim  := src/sim/netlist.cpp src/sim/engine.cpp src/sim/simthread.cpp
 
 src_of  = $(word 1,$(MOD_$(1)))
 # GCC appends module-mapping rules (with "foo.c++-module" phony names) to .d
-# files; keep only the first rule (header + CMI prerequisites).
-depfix  = awk '{print} !/\\$$$$/{exit}' $(1).raw > $(1) && rm -f $(1).raw
+# files; keep only the first rule (header + CMI prerequisites). MinGW writes CRLF.
+depfix  = awk '{sub(/\r/,"")} {print} !/\\$$$$/{exit}' $(1).raw > $(1) && rm -f $(1).raw
 deps_of = $(wordlist 3,99,$(MOD_$(1)))
 cmi     = $(CMI)/$(1).gcm
 obj_of  = $(BUILD)/obj/$(subst /,_,$(basename $(1))).o
@@ -78,7 +82,7 @@ endif
 all: $(BIN)
 
 $(BIN): $(CORE_OBJ) $(GUI_OBJ) $(IMGUI_OBJ)
-	$(CXX) $(OPT) $(LDOPT) $^ -o $@ $(SDL_LIBS) -lGL
+	$(CXX) $(OPT) $(LDOPT) $^ -o $@ $(SDL_LIBS) $(SYS_LIBS)
 
 # module mapper: maps module name -> CMI path for this build mode
 $(BUILD)/mapper.txt: Makefile

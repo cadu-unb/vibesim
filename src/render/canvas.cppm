@@ -9,6 +9,11 @@
 // GL is loaded here (constants are macros and can't cross module boundaries).
 module;
 #include <cstddef> // offsetof (a macro: not provided by import std)
+#ifdef __MINGW32__
+// SDL_opengl.h includes windows.h inside extern "C", which would give these intrinsics
+// C linkage, clashing with the same declarations imported from module std.
+#include <x86intrin.h>
+#endif
 #include <SDL3/SDL_opengl.h>
 export module vs.render;
 import std;
