@@ -1,6 +1,12 @@
 // SDL3 window + OpenGL context + ImGui backends + native file dialogs.
 // SDL and the ImGui backends are confined to this module's global fragment.
 module;
+#ifdef __MINGW32__
+// MinGW's intrin.h (pulled in by SDL_assert.h inside extern "C") would otherwise give
+// these C linkage, clashing with the same declarations imported from module std.
+#include <cstdlib>
+#include <x86intrin.h>
+#endif
 #include <SDL3/SDL.h>
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
