@@ -9,6 +9,7 @@
 // GL is loaded here (constants are macros and can't cross module boundaries).
 module;
 #include <cstddef> // offsetof (a macro: not provided by import std)
+#include <cstring> // memcpy: avoids GCC 15.2 ICE (nonnull_arg_p) when only reached via import std
 #include <SDL3/SDL_opengl.h>
 export module vs.render;
 import std;

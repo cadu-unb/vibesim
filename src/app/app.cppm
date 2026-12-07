@@ -1,5 +1,8 @@
 // Application: main loop, compile-on-edit, file I/O, screenshots, demo circuit.
 module;
+#include <cstdio>  // snprintf/memcpy/atoi/atof: declaring them here avoids GCC 15.2 ICE
+#include <cstdlib> // (nonnull_arg_p) when they are only reached via import std
+#include <cstring>
 #include <imgui.h>
 export module vs.app;
 import std;

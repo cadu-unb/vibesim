@@ -1,6 +1,7 @@
 // User interface: theme, fonts, dock layout, canvas widget + overlays,
 // component palette, properties, hex editor, timing view, status bar.
 module;
+#include <cstdio> // snprintf: avoids GCC 15.2 ICE (nonnull_arg_p) when only reached via import std
 #include <imgui.h>
 #include <imgui_internal.h>
 export module vs.ui;
