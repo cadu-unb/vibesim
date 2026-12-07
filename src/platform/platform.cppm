@@ -60,10 +60,27 @@ export namespace vs::platform {
 
 enum DialogFilter { FilterCircuit, FilterPng, FilterAny };
 
-bool init(const char* title, int w, int h, bool hidden) {
+bool init(const char* title, int w, int h, bool hidden, bool fit_display = false) {
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         std::println(std::cerr, "SDL_Init failed: {}", SDL_GetError());
         return false;
+    }
+    if (fit_display) {
+        // Never open larger than the smallest connected display (90% leaves room for title bar / taskbar),
+        // so the window stays fully reachable on a small laptop screen and when dragged between monitors.
+        int n = 0;
+        if (SDL_DisplayID* ids = SDL_GetDisplays(&n)) {
+            int minw = 0, minh = 0;
+            for (int i = 0; i < n; ++i) {
+                SDL_Rect r;
+                if (!SDL_GetDisplayUsableBounds(ids[i], &r) || r.w <= 0 || r.h <= 0) continue;
+                minw = minw ? std::min(minw, r.w) : r.w;
+                minh = minh ? std::min(minh, r.h) : r.h;
+            }
+            SDL_free(ids);
+            if (minw) w = std::min(w, std::max(640, minw * 9 / 10));
+            if (minh) h = std::min(h, std::max(480, minh * 9 / 10));
+        }
     }
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, 0);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);

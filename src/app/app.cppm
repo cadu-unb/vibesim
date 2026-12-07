@@ -172,7 +172,7 @@ public:
     explicit App(Args a) : args_(std::move(a)) {}
 
     int run() {
-        if (!platform::init("VibeSim", args_.width, args_.height, args_.hidden)) return 1;
+        if (!platform::init("VibeSim", args_.width, args_.height, args_.hidden, args_.screenshot.empty())) return 1;
         ws_ = std::make_unique<Workspace>();
         Workspace& ws = *ws_;
         if (!ws.canvas.init(platform::gl_proc)) return 1;
