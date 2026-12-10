@@ -1,7 +1,8 @@
 # VibeSim
 
 > **About this fork:** a fork of [vyneves/vibesim](https://github.com/vyneves/vibesim) made to build and
-> run on WSL2 / Windows 11. See [WSL.md](WSL.md) for why and how, and [CHANGELOG.md](CHANGELOG.md) for the differences.
+> run on WSL2 / Windows 11. See [docs/](docs/README.md) (PT-BR: prerequisites and how to build),
+> [docs/WSL.md](docs/WSL.md) for why and how, and [CHANGELOG.md](CHANGELOG.md) for the differences.
 
 A fast, Logisim-style digital logic simulator written in C++ with **C++20 modules**,
 **Dear ImGui** (docking) on **SDL3 + OpenGL 3.3**.

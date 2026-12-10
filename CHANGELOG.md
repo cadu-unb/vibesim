@@ -15,5 +15,10 @@ Based on upstream commit `69d59ec`.
   keep the requested size.
 
 ### Added
-- `WSL.md`: why this fork exists, how to build and run on WSL2 + WSLg, and known issues.
+- `docs/WSL.md`: why this fork exists, how to build and run on WSL2 + WSLg, and known issues.
+- `docs/PRE-REQUISITOS.md` and `docs/COMPILAR.md`: prerequisites with install steps (WSL2 / Ubuntu)
+  and how to build, in PT-BR. `docs/README.md` is the index.
+- Docs: `zenity` is listed as a prerequisite. SDL3 file dialogs need `zenity` or `xdg-desktop-portal`,
+  and WSL2 ships neither, so Save As, Open and Export PNG show no window (and no error) without it.
+  Not fixed in code: the dialog callback still ignores errors silently.
 - `CHANGELOG.md`.

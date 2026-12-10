@@ -1,5 +1,14 @@
 # VibeSim on WSL2 (Windows 11)
 
+## Contents
+
+- [What was wrong, and what this fork changes](#what-was-wrong-and-what-this-fork-changes)
+- [Build and run](#build-and-run)
+- [Known issues (not fixed here)](#known-issues-not-fixed-here)
+- [Upstream](#upstream)
+
+Other docs (PT-BR): [index](README.md) · [PRE-REQUISITOS.md](PRE-REQUISITOS.md) · [COMPILAR.md](COMPILAR.md)
+
 This is a fork of [vyneves/vibesim](https://github.com/vyneves/vibesim). All of the simulator, the
 design and the code are the original author's work. The fork exists for one reason: **to get VibeSim
 building and running well inside WSL2 + WSLg on Windows 11**, where it did not work out of the box.
@@ -49,4 +58,4 @@ If you have more than one GPU and the wrong one is picked, set
 ## Upstream
 
 Changes are kept small and separate so they can be sent upstream if the author wants them. See
-[CHANGELOG.md](CHANGELOG.md).
+[CHANGELOG.md](../CHANGELOG.md).
