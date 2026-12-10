@@ -3,6 +3,26 @@
 Changes in this fork relative to [vyneves/vibesim](https://github.com/vyneves/vibesim).
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+---
+
+## 2026-12-10 · Plano da interface no estilo Logisim escrito
+**Estado:** pendente
+
+```
+git add CHANGELOG.md _plan/
+git commit -m "plan: planeja interface no estilo Logisim em 4 blocos
+
+- adiciona inventario Logisim x VibeSim e prints de referencia em _plan/print e _plan/print2
+- bloco 1: icones graficos na paleta, com apoio de captura e teste de cobertura
+- bloco 2: toolbar com icones, atalhos de componente e botoes de circuito
+- bloco 3: zoom clicavel e menus Project, Window e Help
+- bloco 4: componentes que faltam, em duas levas
+- registra as decisoes do usuario em _plan/_duvidas"
+git push
+```
+
+---
+
 ## [Unreleased] - 2026-12-07
 
 Based on upstream commit `69d59ec`.
