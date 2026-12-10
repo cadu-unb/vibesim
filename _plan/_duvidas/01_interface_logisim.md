@@ -118,6 +118,8 @@ Escopo: decisões da seção 7 de `_plan/print/INVENTARIO.md`. Estado geral em 2
 
 ❓ **Pergunta:** A, B ou C?
 
+> [User] - A;
+
 [⬆️ Voltar a 4](#d4)
 
 <a id="d5"></a>
