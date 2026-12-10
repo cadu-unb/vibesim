@@ -1,0 +1,5 @@
+vsim 1
+main main
+circuit main
+c Input%20Pin -10 -8 0
+end
