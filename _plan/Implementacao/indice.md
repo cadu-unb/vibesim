@@ -28,7 +28,7 @@ Atualizado em 2026-12-10.
 |---|---|---|---|
 | [01](Bloco_03/Fase_01.md) | Controle de zoom clicável | pendente | B01·F01 |
 | [02](Bloco_03/Fase_02.md) | Menus `Project`, `Window` e `Help` (itens com função) | pendente | B02·F01, B01·F01 |
-| [03](Bloco_03/Fase_03.md) | Itens de menu sem função equivalente | **bloqueada** | B03·F02, dúvida 4.2 |
+| [03](Bloco_03/Fase_03.md) | Itens de menu sem função equivalente (desativados) | pendente | B03·F02 |
 
 ## Bloco 04 · Componentes que faltam (seção 4 do inventário)
 

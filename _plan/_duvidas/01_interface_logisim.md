@@ -1,6 +1,6 @@
 # Dúvidas · Interface no estilo Logisim
 
-Escopo: decisões da seção 7 de `_plan/print/INVENTARIO.md`. Estado geral em 2026-12-10: 4 fechadas (D1, D2, D3, D5), D4 respondida com duas pendências abertas (4.2 e 4.3). 4.2 trava só o Bloco 03 · Fase 03.
+Escopo: decisões da seção 7 de `_plan/print/INVENTARIO.md`. Estado geral em 2026-12-10: 4 fechadas (D1, D2, D3, D5), D4 respondida com uma pendência aberta (4.3), que não trava nenhuma fase.
 
 <a id="indice"></a>
 ## Índice
@@ -12,7 +12,7 @@ Escopo: decisões da seção 7 de `_plan/print/INVENTARIO.md`. Estado geral em 2
 | [3](#d3) | ✅ | Idioma da interface |
 | [4](#d4) | 🟡📢 | Itens dos menus Projeto, Janela, Ajuda |
 | ↳ [4.1](#d4) | ✅ | Itens de painel saem do menu View? |
-| ↳ [4.2](#d4-2) | 🔴 | Itens de menu sem função equivalente |
+| ↳ [4.2](#d4-2) | ✅ | Itens de menu sem função equivalente |
 | ↳ [4.3](#d4) | 🔴 | Espelhar também Arquivo, Editar, Simular? |
 | [5](#d5) | ✅ | Aparência do subcircuito entra no escopo? |
 
@@ -98,7 +98,7 @@ Escopo: decisões da seção 7 de `_plan/print/INVENTARIO.md`. Estado geral em 2
 | Nº | Estado | Subdúvida |
 |---|---|---|
 | 4.1 | ✅ | Não se aplica com a opção C. O menu `View` do VibeSim continua como está (tema, grade, zoom, painéis): o Logisim não tem equivalente e nada é removido. |
-| 4.2 | 🔴 | Ver bloco [4.2](#d4-2): o que fazer com os itens sem função equivalente. |
+| 4.2 | ✅ | Ver bloco [4.2](#d4-2): itens sem função equivalente aparecem cinza. |
 | 4.3 | 🔴 | As prints também mostram `Arquivo`, `Editar` e `Simular`. Espelhar esses três também (ex.: `Abrir recente`, `Fechar`, `Imprimir`, `Habilitar simulação`), ou ficam como estão? O pedido original (U7) cobre só `Projeto`, `Janela` e `Ajuda`. ⭐ Ficam como estão. |
 
 🔗 Os nomes ficam em inglês (`Project`, `Window`, `Help`), pela [dúvida 3](#d3).
@@ -106,7 +106,7 @@ Escopo: decisões da seção 7 de `_plan/print/INVENTARIO.md`. Estado geral em 2
 [⬆️ Voltar ao índice](#indice)
 
 <a id="d4-2"></a>
-### 4.2 · 🔴 Itens de menu sem função equivalente
+### 4.2 · ✅ Itens de menu sem função equivalente
 
 **Contexto:** 15 itens das prints não têm função no VibeSim. `Project`: Carregar biblioteca, Descarregar bibliotecas, Restaurar forma padrão, Ver ferramentas, Ver simulações, Editar layout do circuito, Editar forma do circuito, Analisar circuito, Obter estatísticas do circuito, Opções. `Window`: Análise Combinacional, Preferências. `Help`: Tutorial, Guia do Usuário, Biblioteca de Referência. Exemplo: `Analisar circuito` abre no Logisim uma janela de tabela-verdade que o VibeSim não tem.
 
@@ -118,7 +118,9 @@ Escopo: decisões da seção 7 de `_plan/print/INVENTARIO.md`. Estado geral em 2
 
 ❓ **Pergunta:** A, B ou C?
 
-> [User] - A;
+📝 **Decisão:** A, os 15 itens aparecem cinza (desativados), na posição certa. Resposta do usuário em 2026-12-10: "A;"
+
+📦 Bloco 03 · Fase 03 destravada e reescrita com essa decisão. Os três itens de `Help` também ficam cinza (a sugestão de abrir o `README` não foi pedida).
 
 [⬆️ Voltar a 4](#d4)
 
