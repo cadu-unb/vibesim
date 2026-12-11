@@ -889,15 +889,24 @@ void draw_icon(ImDrawList* dl, std::span<const IconPrim> prims, ImVec2 pos, floa
         }
         case IconShape::Text: {
             const float px = v[2] * u;
-            ImGui::PushFont(g_font_bold, px);
-            const ImVec2 ts = ImGui::CalcTextSize(p.text);
-            ImGui::PopFont();
+            // measured on the font itself: PushFont would also apply the global UI scale,
+            // which AddText with an explicit size does not, and the text would be off-centre
+            const ImVec2 ts = g_font_bold->CalcTextSizeA(px, FLT_MAX, 0.f, p.text);
             const ImVec2 c = at(v[0], v[1]);
             dl->AddText(g_font_bold, px, {c.x - ts.x / 2, c.y - ts.y / 2}, col, p.text);
             break;
         }
         }
     }
+}
+
+// Draw the icon of `type` and `name` over a palette row whose Selectable starts at `p`
+// (screen pixels). Shared by the component types and the project's subcircuits.
+void palette_item_label(Workspace& ws, ImVec2 p, CompType type, const char* name) {
+    const float s = ws.ui_scale, px = kPaletteIconPx * s;
+    draw_icon(ImGui::GetWindowDrawList(), icon_of(type), {p.x + 17 * s - px / 2, p.y + (ImGui::GetFrameHeight() - 4 - px) / 2}, px);
+    ImGui::SetCursorScreenPos({p.x + 42 * s, p.y + 1});
+    ImGui::TextUnformatted(name);
 }
 
 void palette_window(Workspace& ws) {
@@ -935,22 +944,7 @@ void palette_window(Workspace& ws) {
             if (ImGui::Selectable("##item", selected, ImGuiSelectableFlags_SpanAllColumns, {0, ImGui::GetFrameHeight() - 4})) ed.begin_place(CompType(t));
             ImGui::SameLine();
             ImGui::SetCursorScreenPos(p);
-            const float s = ws.ui_scale;
-            if (const auto icon = icon_of(CompType(t)); !icon.empty()) {
-                const float px = kPaletteIconPx * s;
-                draw_icon(ImGui::GetWindowDrawList(), icon, {p.x + 17 * s - px / 2, p.y + (ImGui::GetFrameHeight() - 4 - px) / 2}, px);
-            } else { // no icon yet: abbreviated text in a box
-                ImGui::PushFont(g_font_mono, 0);
-                ImGui::GetWindowDrawList()->AddRectFilled({p.x, p.y + 2}, {p.x + 34 * s, p.y + ImGui::GetFrameHeight() - 6},
-                                                          ImGui::GetColorU32(ImGuiCol_FrameBg), 4);
-                ImVec2 ts = ImGui::CalcTextSize(ti.icon);
-                float iscale = std::min(1.f, 30.f * s / std::max(ts.x, 1.f));
-                ImGui::GetWindowDrawList()->AddText(g_font_mono, ImGui::GetFontSize() * 0.8f * iscale,
-                                                    {p.x + 17 * s - ts.x * 0.4f * iscale, p.y + 4}, ImGui::GetColorU32(ImGuiCol_TextDisabled), ti.icon);
-                ImGui::PopFont();
-            }
-            ImGui::SetCursorScreenPos({p.x + 42 * s, p.y + 1});
-            ImGui::TextUnformatted(ti.name);
+            palette_item_label(ws, p, CompType(t), ti.name);
             ImGui::Unindent(6);
             ImGui::PopID();
         }
@@ -967,7 +961,12 @@ void palette_window(Workspace& ws) {
             ImGui::PushID(1000 + i);
             ImGui::Indent(6);
             bool selected = ed.tool == Tool::Place && ed.proto.type == CompType::SubCircuit && ed.proto.p.sub == ed.proj.circuits[i].name;
-            if (ImGui::Selectable(ed.proj.circuits[i].name.c_str(), selected)) ed.begin_place(CompType::SubCircuit, ed.proj.circuits[i].name);
+            ImVec2 p = ImGui::GetCursorScreenPos();
+            if (ImGui::Selectable("##item", selected, ImGuiSelectableFlags_SpanAllColumns, {0, ImGui::GetFrameHeight() - 4}))
+                ed.begin_place(CompType::SubCircuit, ed.proj.circuits[i].name);
+            ImGui::SameLine();
+            ImGui::SetCursorScreenPos(p);
+            palette_item_label(ws, p, CompType::SubCircuit, ed.proj.circuits[i].name.c_str());
             ImGui::Unindent(6);
             ImGui::PopID();
         }

@@ -135,37 +135,80 @@ constexpr IconPrim kBuffer[] = {triangle(3.5f)};
 constexpr IconPrim kCtrlBuffer[] = {triangle(3.5f), control(3.5f)};
 constexpr IconPrim kCtrlInverter[] = {triangle(2), bubble(12.4f), control(2)};
 
+// Outline shared by the "box with a symbol" icons, and a wider one for three-letter labels.
+constexpr IconPrim box() { return rect(1.5f, 2.5f, 14.5f, 13.5f); }
+constexpr IconPrim wide_box() { return rect(0.5f, 3, 15.5f, 13); }
+// Chevron pointing right with its tip at (x + 2.5, 8).
+constexpr IconPrim chevron(float x) { return polyline({x, 5.5f, x + 2.5f, 8, x, 10.5f}); }
+
+constexpr auto R = IconRole::Red;
+
+// ---- Plexers ----
+// Trapezoids: the narrow side is the single-signal side.
+constexpr IconPrim kMux[] = {polygon({4, 2, 12, 5, 12, 11, 4, 14}), line(1, 5.5f, 4, 5.5f), line(1, 10.5f, 4, 10.5f), line(12, 8, 15, 8)};
+constexpr IconPrim kDemux[] = {polygon({4, 5, 12, 2, 12, 14, 4, 11}), line(1, 8, 4, 8), line(12, 5.5f, 15, 5.5f), line(12, 10.5f, 15, 10.5f)};
+constexpr IconPrim kDecoder[] = {polygon({2, 5, 11, 2, 11, 14, 2, 11}), line(11, 4.5f, 15, 4.5f), line(11, 8, 15, 8), line(11, 11.5f, 15, 11.5f)};
+constexpr IconPrim kPriorityEncoder[] = {box(), text(8, 8, 7, "Pri")};
+constexpr IconPrim kBitSelector[] = {polygon({3, 2, 13, 5, 13, 11, 3, 14}), line(8, 15.5f, 8, 12.5f)};
+
+// ---- Arithmetic ----
+// Operators are drawn as lines, not text, so they do not depend on the font having the glyph.
+constexpr IconPrim kAdder[] = {box(), line(4.5f, 8, 11.5f, 8), line(8, 4.5f, 8, 11.5f)};
+constexpr IconPrim kSubtractor[] = {box(), line(4.5f, 8, 11.5f, 8)};
+constexpr IconPrim kMultiplier[] = {box(), line(5, 5, 11, 11), line(11, 5, 5, 11)};
+constexpr IconPrim kDivider[] = {box(), line(4.5f, 8, 11.5f, 8), circle(8, 5.2f, 0.9f, true), circle(8, 10.8f, 0.9f, true)};
+constexpr IconPrim kNegator[] = {box(), line(3.5f, 8, 7, 8), line(8.5f, 5.5f, 12.5f, 10.5f), line(12.5f, 5.5f, 8.5f, 10.5f)};
+constexpr IconPrim kComparator[] = {box(), polyline({7, 5.5f, 4, 8, 7, 10.5f}), polyline({9, 5.5f, 12, 8, 9, 10.5f})};
+constexpr IconPrim kShifter[] = {box(), line(4, 8, 12, 8), polyline({9, 5, 12, 8, 9, 11})};
+constexpr IconPrim kBitCounter[] = {box(), line(6, 4.5f, 6, 11.5f), line(10, 4.5f, 10, 11.5f), line(4, 6.5f, 12, 6.5f), line(4, 9.5f, 12, 9.5f)};
+
+// ---- Memory ----
+constexpr IconPrim kDff[] = {box(), text(8, 8, 9, "D")};
+constexpr IconPrim kTff[] = {box(), text(8, 8, 9, "T")};
+constexpr IconPrim kJkff[] = {box(), text(8, 8, 8, "JK")};
+constexpr IconPrim kSrff[] = {box(), text(8, 8, 8, "SR")};
+constexpr IconPrim kRegister[] = {box(), rect(4, 5.5f, 7.5f, 10.5f), rect(8.5f, 5.5f, 12, 10.5f)};
+constexpr IconPrim kCounter[] = {box(), text(8, 8, 8, "+1")};
+constexpr IconPrim kShiftRegister[] = {box(), chevron(3.5f), chevron(6.75f), chevron(10)};
+constexpr IconPrim kRam[] = {wide_box(), text(8, 8, 6.5f, "RAM")};
+constexpr IconPrim kRom[] = {wide_box(), text(8, 8, 6.5f, "ROM")};
+
+// ---- I/O ----
+constexpr IconPrim kButton[] = {rect(2, 2, 14, 14, 3), rect(5.5f, 5.5f, 10.5f, 10.5f)};
+constexpr IconPrim kLed[] = {circle(8, 8, 5, true, R)};
+constexpr IconPrim kSevenSeg[] = {rect(2.5f, 1, 13.5f, 15),  line(6, 3.5f, 10, 3.5f, R), line(6, 8, 10, 8, R),
+                                  line(6, 12.5f, 10, 12.5f, R), line(6, 3.5f, 6, 8, R),     line(10, 3.5f, 10, 8, R),
+                                  line(6, 8, 6, 12.5f, R),      line(10, 8, 10, 12.5f, R)};
+constexpr IconPrim kHexDisplay[] = {rect(2.5f, 1, 13.5f, 15), text(8, 8, 10, "F", R)};
+constexpr IconPrim kLedMatrix[] = {circle(4, 4, 1.3f, true, G),  circle(8, 4, 1.3f, true, G),  circle(12, 4, 1.3f, true, G),
+                                   circle(4, 8, 1.3f, true, G),  circle(8, 8, 1.3f, true, G),  circle(12, 8, 1.3f, true, G),
+                                   circle(4, 12, 1.3f, true, G), circle(8, 12, 1.3f, true, G), circle(12, 12, 1.3f, true, G)};
+
+// ---- Misc ----
+constexpr IconPrim kSubCircuit[] = {rect(4, 2, 12, 14), line(1, 5.5f, 4, 5.5f), line(1, 10.5f, 4, 10.5f), line(12, 5.5f, 15, 5.5f),
+                                    line(12, 10.5f, 15, 10.5f)};
+constexpr IconPrim kText[] = {text(8, 8, 14, "A")};
+
+// Icon of every component type, indexed by CompType: keep the enum's order.
+constexpr std::span<const IconPrim> kIcons[] = {
+    kPinIn, kPinOut, kConstant, kClock, kSplitter, kTunnel, kProbe, kPullResistor, kPower, kGround, kBitExtender,
+    kAnd, kOr, kNot, kXor, kNand, kNor, kXnor, kBuffer, kCtrlBuffer, kCtrlInverter,
+    kMux, kDemux, kDecoder, kPriorityEncoder, kBitSelector,
+    kAdder, kSubtractor, kMultiplier, kDivider, kNegator, kComparator, kShifter, kBitCounter,
+    kDff, kTff, kJkff, kSrff, kRegister, kCounter, kShiftRegister, kRam, kRom,
+    kButton, kLed, kSevenSeg, kHexDisplay, kLedMatrix,
+    kSubCircuit, kText,
+};
+static_assert(std::size(kIcons) == std::size_t(CompType::Count), "one icon per CompType");
+
 } // namespace vs::detail
 
 export namespace vs {
 
-// Return the primitives of a component type's icon; empty when the type has no icon yet.
+// Return the primitives of a component type's icon; empty for a value outside the enum.
 std::span<const IconPrim> icon_of(CompType t) {
-    using namespace detail;
-    switch (t) {
-    case CompType::PinIn: return kPinIn;
-    case CompType::PinOut: return kPinOut;
-    case CompType::Constant: return kConstant;
-    case CompType::Clock: return kClock;
-    case CompType::Splitter: return kSplitter;
-    case CompType::Tunnel: return kTunnel;
-    case CompType::Probe: return kProbe;
-    case CompType::PullResistor: return kPullResistor;
-    case CompType::Power: return kPower;
-    case CompType::Ground: return kGround;
-    case CompType::BitExtender: return kBitExtender;
-    case CompType::And: return kAnd;
-    case CompType::Or: return kOr;
-    case CompType::Not: return kNot;
-    case CompType::Xor: return kXor;
-    case CompType::Nand: return kNand;
-    case CompType::Nor: return kNor;
-    case CompType::Xnor: return kXnor;
-    case CompType::Buffer: return kBuffer;
-    case CompType::CtrlBuffer: return kCtrlBuffer;
-    case CompType::CtrlInverter: return kCtrlInverter;
-    default: return {};
-    }
+    const auto i = std::size_t(t);
+    return i < std::size(detail::kIcons) ? detail::kIcons[i] : std::span<const IconPrim>{};
 }
 
 // Compute the bounding box of what `p` draws. Arcs are measured along the curve, so a
