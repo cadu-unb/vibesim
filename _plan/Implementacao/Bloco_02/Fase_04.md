@@ -15,6 +15,7 @@ O Logisim tem, na barra de ferramentas, atalhos para os componentes mais usados.
 
 ## Premissas
 
+- **Cliques por nome, não por pixel.** O comando de script `uiclick @nome` já existe (Bloco 01 · Fase 05). Esta fase registra os cinco atalhos como `shortcut.Input Pin`, `shortcut.Output Pin`, `shortcut.NOT`, `shortcut.AND`, `shortcut.OR`. Onde este arquivo fala em `uiclick PX PY`, usar `uiclick @nome` (`tests/ui/toolbar_and.script` começa com `uiclick @shortcut.AND`).
 - **Decisão do usuário (2026-12-10):** ícones vetoriais próprios desenhados com `ImDrawList`; nada copiado do Logisim (GPL).
 - **Decisão do usuário (2026-12-10):** interface em inglês.
 - Só estes cinco atalhos. Motivo: são os que as prints do Logisim mostram (pino de entrada, pino de saída, NOT, AND, OR); a ferramenta de texto do Logisim já existe como componente `Text` na paleta.

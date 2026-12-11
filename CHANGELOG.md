@@ -8,20 +8,20 @@ Comandos de commit prontos, para colar no terminal do Ubuntu (o commit é feito 
 
 Em ordem de execução: o que deve ser commitado primeiro está no topo.
 
-### Implementa as primeiras fases dos blocos 01, 02 e 03
-Código de quatro fases aprovadas (B01·F01, B01·F02 com ressalvas, B02·F01, B03·F01); nenhum bloco fechado ainda. Cole:
+### Revisa o plano e registra a fase 03 do bloco 01
+Retorno e verificação da fase 03 do bloco 01 (aprovada) e a revisão geral do plano: uma fase nova, sete fases ajustadas e quatro decisões abertas. Só arquivos de `_plan`. Cole:
 
 ```bash
-git add CHANGELOG.md Makefile README.md src/app/app.cppm src/editor/editor.cppm src/ui/ui.cppm src/ui/icons.cppm tests/test_editor.cpp tests/test_icons.cpp tests/ui _plan/Retorno/Bloco_01/Fase_02.md _plan/Verificacao/Bloco_01/Fase_02.md
+git add CHANGELOG.md _plan/Implementacao _plan/Retorno/Bloco_01/Fase_03.md _plan/Verificacao/Bloco_01/Fase_03.md _plan/_duvidas/02_revisao_do_plano.md
 git commit -F - <<'EOF'
-feat: implementa primeiras fases dos blocos 01, 02 e 03
+plan: revisa o plano e registra a fase 03 do bloco 01
 
-- apoio de captura: opção --scale e comando de script uiclick
-- módulo de ícones vs.icons com os 21 ícones de Wiring e Gates na paleta
-- folha de ícones (--icon-sheet) e teste test_icons dentro do make test
-- Editor::move_circuit para reordenar circuitos, com teste
-- controle de zoom clicável no canvas e scripts de clique em tests/ui
-- retorno e verificação da fase 02 do bloco 01 em _plan
+- retorno e verificação da fase 03 do bloco 01 (29 ícones restantes)
+- fase nova no bloco 01: cliques por nome nos scripts (uiclick @nome)
+- fase 04 do bloco 01 ganha folha de ícones em escala maior e teste de ordem
+- fases dos blocos 02 e 03 passam a usar cliques por nome
+- critério do Random Generator troca make asan por make debug
+- índice com ordem de execução e arquivo de dúvidas da revisão
 EOF
 git push origin ux-visual-improvements
 ```
@@ -40,6 +40,8 @@ Cada bloco vira uma entrada em "Pendentes" quando for concluído. Detalhes em [_
 
 Mais recente no topo: data, hash e assunto do commit.
 
+- 2026-12-10 · `6a6425f` · feat: implementa primeiras fases dos blocos 01, 02 e 03 (2º commit: 29 ícones restantes, fase 03 do bloco 01)
+- 2026-12-10 · `3c935cc` · feat: implementa primeiras fases dos blocos 01, 02 e 03 (1º commit: código das fases B01·F01, B01·F02, B02·F01 e B03·F01)
 - 2026-12-10 · `0024297` · plan: planeja interface no estilo Logisim em 4 blocos (6º commit: verificação do bloco 02 fase 01)
 - 2026-12-10 · `534081a` · plan: planeja interface no estilo Logisim em 4 blocos (5º commit: ajusta fases dos blocos 02 e 03 e as dúvidas)
 - 2026-12-10 · `934bc88` · plan: planeja interface no estilo Logisim em 4 blocos (4º commit: retorno e verificação do bloco 03 fase 01)

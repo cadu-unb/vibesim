@@ -36,6 +36,7 @@ Traço = cor de texto do tema. Desenhos próprios; servem de critério de aceite
 
 ## Premissas
 
+- **Cliques por nome, não por pixel.** O comando de script `uiclick @nome` já existe (Bloco 01 · Fase 05) e os botões da barra já estão registrados como `tool.select`, `tool.wire`, `tool.poke`, `tool.run`, `tool.tick`, `tool.reset`, `tool.undo`, `tool.redo`, `tool.rotate`, `tool.tidy`, `tool.arrange`, `tool.fit`. Os nomes continuam os mesmos depois da troca de texto por ícone. Onde este arquivo fala em `uiclick PX PY`, usar `uiclick @nome` (`tests/ui/toolbar_wire.script` = `uiclick @tool.wire`).
 - **Decisão do usuário (2026-12-10):** ícones vetoriais próprios, descritos como dados e desenhados com `ImDrawList`. Nada copiado do Logisim (GPL); nenhum arquivo de imagem.
 - **Decisão do usuário (2026-12-10):** interface em inglês; os tooltips ficam em inglês.
 - Botões **só com ícone**, sem texto ao lado. Motivo: é o que as prints do Logisim mostram; o nome vai para o tooltip.
@@ -67,7 +68,7 @@ Capturas vão para `/tmp` (do WSL), nunca para dentro do repositório. Pelo Wind
 
 > Base para seguir em frente: a próxima fase só começa depois que todos estes itens forem confirmados em `Verificacao`. O planejador só escreve a lista; quem confere é o verificador.
 
-- [ ] 1. `make -j$(nproc) CXX=g++-15` termina sem erro; `make test CXX=g++-15; echo $?` imprime `0`, sem `FAIL`. Prova prática da cobertura: o verificador esvazia temporariamente o ícone `Fit`, roda `make test CXX=g++-15`, vê código de saída diferente de `0`, desfaz e confirma `git diff` igual ao de antes.
+- [ ] 1. `make -j$(nproc) CXX=g++-15` termina sem erro; `make test CXX=g++-15; echo $?` imprime `0`, sem `FAIL`. Prova prática da cobertura: numa **cópia das fontes fora do repositório** (ex.: `/tmp/b2f3_copia`, apagada ao fim), o verificador esvazia o ícone `Fit` (trocando a entrada dele na tabela por uma lista vazia), roda `make test CXX=g++-15` e vê código de saída diferente de `0`. O repositório não é editado.
 - [ ] 2. `./vibesim --icon-sheet --scale 1 --screenshot /tmp/b2f3_sheet.png --frames 8 --size 1500x900 --hidden`: as 13 células de `Select` a `Fit` batem com a tabela de formas desta fase, linha por linha; nenhuma célula da folha mostra `MISSING`.
 - [ ] 3. `./vibesim --demo --scale 1 --screenshot /tmp/b2f3_dark.png --frames 8 --size 1500x900 --hidden` e o mesmo com `--light` em `/tmp/b2f3_light.png`: a barra mostra 12 botões com ícone e **nenhum** com as palavras `Select`, `Wire`, `Poke`, `Run`, `Tick`, `Reset`, `Undo`, `Redo`, `Rotate`, `Tidy`, `Arrange`, `Fit`; a caixa de frequência (`4 Hz`) continua entre `Reset` e `Undo`; o botão `Select` está destacado; os ícones são visíveis nos dois temas.
 - [ ] 4. `./vibesim --demo --scale 1 --script tests/ui/toolbar_wire.script --screenshot /tmp/b2f3_wire.png --frames 30 --size 1500x900 --hidden`: o destaque sai do botão da seta (`Select`) e vai para o botão do fio em L (`Wire`).

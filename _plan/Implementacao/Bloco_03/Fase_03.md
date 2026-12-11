@@ -59,6 +59,7 @@ Os scripts de clique `tests/ui/menu_project.script` e `tests/ui/menu_window.scri
 
 ## Premissas
 
+- **Cliques por nome, não por pixel.** O comando de script `uiclick @nome` já existe (Bloco 01 · Fase 05) e os menus desta fase já têm nome (`menu.Project`, `menu.Window`, `menu.Help`, `menu.<Menu>.<Item>`). `tests/ui/menu_help.script` é `uiclick @menu.Help` e `wait 2`. Como os scripts são por nome, inserir itens não desloca nenhum alvo: os scripts da Fase 02 não precisam de correção.
 - **Decisão do usuário (2026-12-10):** espelhar os menus do Logisim item a item, pelas prints de `_plan/print2/`.
 - **Decisão do usuário (2026-12-10):** os itens das prints sem função no VibeSim aparecem **cinza (desativados), na posição certa**; cada um é ligado quando a função existir. Nenhuma função nova é implementada nesta fase.
 - **Decisão do usuário (2026-12-10):** interface em inglês; os nomes acima são a tradução dos itens das prints.

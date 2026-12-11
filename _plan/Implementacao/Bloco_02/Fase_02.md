@@ -23,6 +23,7 @@ O painel `Circuits` (`circuits_window`, `src/ui/ui.cppm`) tem hoje dois botões 
 
 ## Premissas
 
+- **Cliques por nome, não por pixel.** O comando de script `uiclick @nome` já existe (Bloco 01 · Fase 05): a interface registra o retângulo de cada alvo sob um nome, pela mesma função auxiliar usada para `tool.select`, `circuit.<nome>` e `zoom.in`. Onde este arquivo fala em `uiclick PX PY`, usar `uiclick @nome`. Esta fase registra os quatro botões novos como `circuits.add`, `circuits.up`, `circuits.down`, `circuits.remove` (o `circuits.add` antigo passa a apontar para o botão `+`), e os scripts de `tests/ui/` não levam coordenadas.
 - **Decisão do usuário (2026-12-10):** ícones vetoriais próprios, descritos como dados e desenhados com `ImDrawList`. Nada copiado do Logisim (GPL); nenhum arquivo de imagem.
 - **Decisão do usuário (2026-12-10):** interface em inglês.
 - `Editor::move_circuit(int ci, int delta)` já existe (Fase 01 deste bloco) e `delete_circuit` recusa apagar circuito em uso, deixando a mensagem `Circuit is in use` em `ed.status`. Esta fase não muda o editor.

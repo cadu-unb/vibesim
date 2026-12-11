@@ -39,6 +39,7 @@ Guardar em `tests/ui/` os scripts de clique do checklist (`uiclick PX PY`, pixel
 
 ## Premissas
 
+- **Cliques por nome, não por pixel.** O comando de script `uiclick @nome` já existe (Bloco 01 · Fase 05) e os títulos `menu.File`, `menu.Edit`, `menu.Simulate`, `menu.View` já estão registrados. Esta fase registra `menu.Project`, `menu.Window`, `menu.Help` e cada item novo como `menu.<Menu>.<Item>` (ex.: `menu.Project.Move Circuit Down`, `menu.Help.About...`). Onde este arquivo fala em `uiclick PX PY`, usar `uiclick @nome`; os scripts de `tests/ui/` não levam coordenadas.
 - **Decisão do usuário (2026-12-10):** espelhar os menus do Logisim item a item, pelas prints de `_plan/print2/`.
 - **Decisão do usuário (2026-12-10):** interface em inglês; por isso `Project`, `Window`, `Help` e itens em inglês.
 - **Ainda sem decisão do usuário:** o que fazer com os itens das prints que não têm função no VibeSim (`Carregar biblioteca`, `Analisar circuito`, `Opções`, `Análise Combinacional`, `Preferências`, `Tutorial`, entre outros). Esta fase **não** os cria, nem desativados; isso é da Fase 03.

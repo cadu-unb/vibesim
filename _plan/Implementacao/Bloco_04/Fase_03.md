@@ -62,7 +62,7 @@ Capturas vão para `/tmp` (do WSL), nunca para dentro do repositório. Pelo Wind
 
 > Base para seguir em frente: a próxima fase só começa depois que todos estes itens forem confirmados em `Verificacao`. O planejador só escreve a lista; quem confere é o verificador.
 
-- [ ] 1. `make -j$(nproc) CXX=g++-15` termina sem erro; `make test CXX=g++-15; echo $?` imprime `0`, sem `FAIL`, incluindo `test_icons`. `make asan CXX=g++-15; echo $?` também imprime `0`.
+- [ ] 1. `make -j$(nproc) CXX=g++-15` termina sem erro; `make test CXX=g++-15; echo $?` imprime `0`, sem `FAIL`, incluindo `test_icons`. `make debug CXX=g++-15; echo $?` também imprime `0` (build sem otimização). `make asan` não é exigido: nesta máquina ele para com erro interno do GCC 15 ao compilar `bits/std.cc`, antes de qualquer arquivo do projeto.
 - [ ] 2. `tests/test_engine.cpp` confere a sequência: com semente `1` e largura 32, os três primeiros valores de `Q` depois de três bordas de clock são iguais aos calculados no próprio teste pela fórmula do pedido (estado inicial `(1 XOR 0x5DEECE66D)`, três passos, `>> 12`, corte em 32 bits); e dois geradores com a mesma semente dão a mesma sequência.
 - [ ] 3. O mesmo teste confere: com `enable = 0`, uma borda de clock não muda `Q`; com `reset = 1`, `Q` volta ao valor inicial; depois de `SimCommand::Reset` (ou a chamada equivalente usada nos outros testes), `Q` volta ao valor inicial.
 - [ ] 4. `./vibesim --gallery --scale 1 --screenshot /tmp/b4f3_gallery.png --frames 8 --size 1500x900 --hidden`: o canvas mostra um componente rotulado `Random Generator`, em caixa com `RNG`; a barra de status diz `108 components`.
