@@ -1,44 +1,54 @@
 # Changelog
 
-Changes in this fork relative to [vyneves/vibesim](https://github.com/vyneves/vibesim).
-Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Mudanças deste fork em relação ao [projeto original](https://github.com/vyneves/vibesim), a partir do commit `69d59ec`.
 
----
+Comandos de commit prontos, para colar no terminal do Ubuntu (o commit é feito à mão). Mantido pela skill `escriba`.
 
-## 2026-12-10 · Plano da interface no estilo Logisim escrito
-**Estado:** pendente
+## Pendentes
 
+Em ordem de execução: o que deve ser commitado primeiro está no topo.
+
+### Implementa as primeiras fases dos blocos 01, 02 e 03
+Código de quatro fases aprovadas (B01·F01, B01·F02 com ressalvas, B02·F01, B03·F01); nenhum bloco fechado ainda. Cole:
+
+```bash
+git add CHANGELOG.md Makefile README.md src/app/app.cppm src/editor/editor.cppm src/ui/ui.cppm src/ui/icons.cppm tests/test_editor.cpp tests/test_icons.cpp tests/ui _plan/Retorno/Bloco_01/Fase_02.md _plan/Verificacao/Bloco_01/Fase_02.md
+git commit -F - <<'EOF'
+feat: implementa primeiras fases dos blocos 01, 02 e 03
+
+- apoio de captura: opção --scale e comando de script uiclick
+- módulo de ícones vs.icons com os 21 ícones de Wiring e Gates na paleta
+- folha de ícones (--icon-sheet) e teste test_icons dentro do make test
+- Editor::move_circuit para reordenar circuitos, com teste
+- controle de zoom clicável no canvas e scripts de clique em tests/ui
+- retorno e verificação da fase 02 do bloco 01 em _plan
+EOF
+git push origin ux-visual-improvements
 ```
-git add CHANGELOG.md _plan/
-git commit -m "plan: planeja interface no estilo Logisim em 4 blocos
 
-- adiciona inventario Logisim x VibeSim e prints de referencia em _plan/print e _plan/print2
-- bloco 1: icones graficos na paleta, com apoio de captura e teste de cobertura
-- bloco 2: toolbar com icones, atalhos de componente e botoes de circuito
-- bloco 3: zoom clicavel e menus Project, Window e Help
-- bloco 4: componentes que faltam, em duas levas
-- registra as decisoes do usuario em _plan/_duvidas"
-git push
-```
+## A fazer
 
----
+Cada bloco vira uma entrada em "Pendentes" quando for concluído. Detalhes em [_plan/Implementacao/indice.md](_plan/Implementacao/indice.md).
 
-## [Unreleased] - 2026-12-07
+- **Bloco 01 · Ícones gráficos na paleta**: apoio de captura (`--scale`, `uiclick`), módulo de ícones para os 50 tipos de componente, ícone de pasta e hierarquia.
+- **Bloco 02 · Barra de ferramentas e botões de circuito**: mover circuitos, botões `+` `↑` `↓` `✕`, barra com ícones e atalhos de pinos, NOT, AND e OR.
+- **Bloco 03 · Zoom clicável e menus**: controle de zoom e menus Project, Window e Help.
+- **Bloco 04 · Componentes que faltam**: paridade ímpar e par, Bit Finder, gerador aleatório; segunda leva (transistor, porta de transmissão, joystick, teclado, TTY) bloqueada até replanejar.
+- **Bloco 05 · Aparência do subcircuito**: reservado, sem fases. Vai mexer no formato `.vsim`.
 
-Based on upstream commit `69d59ec`.
+## Commitados
 
-### Fixed
-- Build with GCC 15.2: avoid `internal compiler error: in nonnull_arg_p` by including `<cstdio>`,
-  `<cstdlib>` and `<cstring>` in the global module fragment of `vs.render`, `vs.app` and `vs.ui`.
-- Interactive window opening larger than the screen on small displays (for example 1366x768):
-  the initial size is now limited to 90% of the smallest connected display. `--screenshot` runs
-  keep the requested size.
+Mais recente no topo: data, hash e assunto do commit.
 
-### Added
-- `docs/WSL.md`: why this fork exists, how to build and run on WSL2 + WSLg, and known issues.
-- `docs/PRE-REQUISITOS.md` and `docs/COMPILAR.md`: prerequisites with install steps (WSL2 / Ubuntu)
-  and how to build, in PT-BR. `docs/README.md` is the index.
-- Docs: `zenity` is listed as a prerequisite. SDL3 file dialogs need `zenity` or `xdg-desktop-portal`,
-  and WSL2 ships neither, so Save As, Open and Export PNG show no window (and no error) without it.
-  Not fixed in code: the dialog callback still ignores errors silently.
-- `CHANGELOG.md`.
+- 2026-12-10 · `0024297` · plan: planeja interface no estilo Logisim em 4 blocos (6º commit: verificação do bloco 02 fase 01)
+- 2026-12-10 · `534081a` · plan: planeja interface no estilo Logisim em 4 blocos (5º commit: ajusta fases dos blocos 02 e 03 e as dúvidas)
+- 2026-12-10 · `934bc88` · plan: planeja interface no estilo Logisim em 4 blocos (4º commit: retorno e verificação do bloco 03 fase 01)
+- 2026-12-10 · `d47b5ff` · plan: planeja interface no estilo Logisim em 4 blocos (3º commit: retorno do bloco 02 fase 01)
+- 2026-12-10 · `1dcbfe0` · plan: planeja interface no estilo Logisim em 4 blocos (2º commit: retorno e verificação do bloco 01 fase 01)
+- 2026-12-10 · `5ab0dc9` · plan: planeja interface no estilo Logisim em 4 blocos (1º commit: o plano, o inventário e as decisões)
+- 2026-12-10 · `7fe8a0a` · Add two test circuits saved from the Save As dialog
+- 2026-12-10 · `56ac806` · docs: add PT-BR docs/ folder with prerequisites and build guide (inclui o aviso de que o `zenity` é necessário para Save As e Open no WSL2)
+- 2026-12-07 · `b339936` · README: add fork note pointing to WSL.md and CHANGELOG.md
+- 2026-12-07 · `5784a24` · docs: add WSL.md and CHANGELOG.md
+- 2026-12-07 · `46f7bdc` · Clamp initial window size to the smallest connected display
+- 2026-12-07 · `fbb76b6` · Fix GCC 15.2 ICE (nonnull_arg_p) with libc calls reached only via import std

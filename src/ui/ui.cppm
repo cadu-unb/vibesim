@@ -12,6 +12,7 @@ import vs.editor;
 import vs.io;
 import vs.render;
 import vs.scene;
+import vs.icons;
 
 namespace vs::fonts {
 const unsigned char inter_regular[] = {
@@ -594,6 +595,86 @@ void fit_view(Workspace& ws, ImVec2 size) {
     ws.cam.y = (y0 + y1) / 2 - size.y / 2 / ws.cam.zoom;
 }
 
+// Zoom levels the canvas zoom buttons step through, in percent (100% = 14 points per unit).
+constexpr double kZoomSteps[] = {25, 50, 75, 100, 150, 200, 300, 400};
+
+// Return the zoom step, in percent, next above (dir > 0) or below (dir < 0) `pct`; 0 when there is none.
+double zoom_step(double pct, int dir) {
+    if (dir > 0) {
+        for (double s : kZoomSteps) if (s > pct) return s;
+    } else {
+        for (double s : kZoomSteps | std::views::reverse) if (s < pct) return s;
+    }
+    return 0;
+}
+
+// Screen rectangle of the canvas zoom control `[-] 100% [+]` and the widths of its parts.
+struct ZoomControlLayout {
+    ImVec2 min, max;
+    float btn_w, text_w, gap;
+};
+
+// Lay the zoom control out in the bottom-right corner of the canvas (needs ws.canvas_max).
+ZoomControlLayout zoom_control_layout(const Workspace& ws) {
+    ZoomControlLayout l;
+    l.btn_w = ImGui::GetFrameHeight();
+    // fixed width, so the buttons do not move as the number of digits changes
+    l.text_w = ImGui::CalcTextSize("000%").x + 12 * ws.ui_scale;
+    l.gap = 2 * ws.ui_scale;
+    const float margin = 8 * ws.ui_scale;
+    l.max = {ws.canvas_max.x - margin, ws.canvas_max.y - margin};
+    l.min = {l.max.x - 2 * l.btn_w - l.text_w - 2 * l.gap, l.max.y - l.btn_w};
+    return l;
+}
+
+// Draw the zoom control and apply its clicks: -/+ go to the neighbouring zoom step, the
+// percentage resets to 100%. Zooms about the canvas centre. `canvas_hovered` is the hover
+// state of the canvas item, so popups and other windows on top block the control too.
+void zoom_control(Workspace& ws, const ZoomControlLayout& l, bool canvas_hovered) {
+    // Steps are compared against the rounded percentage, the number the user reads.
+    const double pct = std::round(ws.cam.zoom / 14 * 100);
+    const double lower = zoom_step(pct, -1), upper = zoom_step(pct, +1);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float rounding = ImGui::GetStyle().FrameRounding;
+    // The control is hit-tested by hand instead of using ImGui buttons: the canvas
+    // InvisibleButton covers this area and would win the hover.
+    auto button = [&](float x, float w, bool enabled, const char* tip) {
+        const ImVec2 a{x, l.min.y}, b{x + w, l.max.y};
+        const bool hov = canvas_hovered && ImGui::IsMouseHoveringRect(a, b);
+        const ImGuiCol bg = !(hov && enabled) ? ImGuiCol_Button
+                          : ImGui::IsMouseDown(ImGuiMouseButton_Left) ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered;
+        dl->AddRectFilled(a, b, ImGui::GetColorU32(bg), rounding);
+        if (hov) ImGui::SetTooltip("%s", tip);
+        return hov && enabled && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+    };
+    auto glyph = [&](float x, bool enabled, bool plus) {
+        const ImVec2 c{x + l.btn_w / 2, (l.min.y + l.max.y) / 2};
+        const float r = l.btn_w * 0.22f, th = std::max(1.f, 1.5f * ws.ui_scale);
+        const ImU32 col = ImGui::GetColorU32(enabled ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+        dl->AddLine({c.x - r, c.y}, {c.x + r, c.y}, col, th);
+        if (plus) dl->AddLine({c.x, c.y - r}, {c.x, c.y + r}, col, th);
+    };
+
+    double target = 0; // percent; 0 = no click
+    const float x_text = l.min.x + l.btn_w + l.gap, x_plus = x_text + l.text_w + l.gap;
+    if (button(l.min.x, l.btn_w, lower > 0, "Zoom out")) target = lower;
+    glyph(l.min.x, lower > 0, false);
+    if (button(x_text, l.text_w, true, "Reset zoom to 100%")) target = 100;
+    const auto s = std::format("{:.0f}%", pct);
+    const ImVec2 ts = ImGui::CalcTextSize(s.c_str());
+    dl->AddText({x_text + (l.text_w - ts.x) / 2, (l.min.y + l.max.y - ts.y) / 2}, ImGui::GetColorU32(ImGuiCol_Text), s.c_str());
+    if (button(x_plus, l.btn_w, upper > 0, "Zoom in")) target = upper;
+    glyph(x_plus, upper > 0, true);
+
+    if (target > 0) {
+        const double nz = target * 14 / 100;
+        const double half_w = (ws.canvas_max.x - ws.canvas_min.x) / 2, half_h = (ws.canvas_max.y - ws.canvas_min.y) / 2;
+        ws.cam.x += half_w / ws.cam.zoom - half_w / nz;
+        ws.cam.y += half_h / ws.cam.zoom - half_h / nz;
+        ws.cam.zoom = nz;
+    }
+}
+
 void breadcrumb(Workspace& ws) {
     Editor& ed = ws.ed;
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {6, 2});
@@ -700,11 +781,14 @@ void canvas_window(Workspace& ws) {
     ed.force_simple = io.KeyAlt;
     ed.pick_radius = std::clamp(11.0 * ws.ui_scale / ws.cam.zoom, 0.45, 1.5); // ~11 px targets
     ed.click_slop = 4.0 * ws.ui_scale / ws.cam.zoom;
+    // clicks on the zoom control belong to it, not to the editor
+    const ZoomControlLayout zoom_ctl = zoom_control_layout(ws);
+    const bool on_zoom_ctl = hovered && ImGui::IsMouseHoveringRect(zoom_ctl.min, zoom_ctl.max);
     if (hovered || ed.drag != Editor::Drag::None) ed.mouse_move(mw);
-    if (hovered && !space && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    if (hovered && !on_zoom_ctl && !space && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         ed.mouse_down(mw, io.KeyShift, io.KeyCtrl, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
     if (ed.drag != Editor::Drag::None && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) ed.mouse_up(mw);
-    if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && !ImGui::IsMouseDragging(ImGuiMouseButton_Right, 2) &&
+    if (hovered && !on_zoom_ctl && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && !ImGui::IsMouseDragging(ImGuiMouseButton_Right, 2) &&
         io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Right] < 16) {
         i32 c = ed.hit_comp(mw);
         if (c >= 0 && !ed.sel.has_comp(u32(c))) { ed.sel.clear(); ed.sel.comps.push_back(u32(c)); }
@@ -745,19 +829,76 @@ void canvas_window(Workspace& ws) {
         ImGui::EndPopup();
     }
 
-    // zoom badge
-    {
-        auto s = std::format("{:.0f}%", ws.cam.zoom / 14 * 100);
-        ImVec2 ts = ImGui::CalcTextSize(s.c_str());
-        ImVec2 p{ws.canvas_max.x - ts.x - 12, ws.canvas_max.y - ts.y - 8};
-        ImGui::GetWindowDrawList()->AddText(p, g_col.text_dim, s.c_str());
-    }
+    zoom_control(ws, zoom_ctl, hovered);
     ImGui::GetWindowDrawList()->PopClipRect();
     ImGui::End();
 }
 
 // ---------------------------------------------------------------------------
 // palette & circuits
+
+// Side of a palette icon in pixels at UI scale 1.
+constexpr float kPaletteIconPx = 18.f;
+
+// Resolve an icon colour role against the current theme.
+ImU32 icon_color(IconRole role) {
+    switch (role) {
+    case IconRole::Green: return g_col.val[1];
+    case IconRole::Red: return g_col.err;
+    case IconRole::Amber: return g_col.val[5];
+    case IconRole::Fill: return ImGui::GetColorU32(ImGuiCol_FrameBg);
+    default: return g_col.text;
+    }
+}
+
+// Draw an icon (see vs.icons) into `dl`. `pos` is the top-left corner and `size` the side
+// of the square it fills, both in pixels; the stroke width grows with `size`.
+void draw_icon(ImDrawList* dl, std::span<const IconPrim> prims, ImVec2 pos, float size) {
+    const float u = size / kIconGrid; // pixels per grid unit
+    const float th = std::max(1.f, 1.25f * u);
+    auto at = [&](float x, float y) { return ImVec2{pos.x + x * u, pos.y + y * u}; };
+    for (const IconPrim& p : prims) {
+        const ImU32 col = icon_color(p.role);
+        const auto& v = p.v;
+        switch (p.shape) {
+        case IconShape::Line:
+            dl->AddLine(at(v[0], v[1]), at(v[2], v[3]), col, th);
+            break;
+        case IconShape::Polyline: {
+            ImVec2 pts[IconPrim::kMaxValues / 2];
+            const int n = p.n / 2;
+            for (int i = 0; i < n; ++i) pts[i] = at(v[2 * i], v[2 * i + 1]);
+            // every filled icon polygon is convex (triangles, trapezoids)
+            if (p.filled) dl->AddConvexPolyFilled(pts, n, col);
+            else dl->AddPolyline(pts, n, col, p.closed ? ImDrawFlags_Closed : ImDrawFlags_None, th);
+            break;
+        }
+        case IconShape::Rect:
+            if (p.filled) dl->AddRectFilled(at(v[0], v[1]), at(v[2], v[3]), col, v[4] * u);
+            else dl->AddRect(at(v[0], v[1]), at(v[2], v[3]), col, v[4] * u, 0, th);
+            break;
+        case IconShape::Circle:
+            if (p.filled) dl->AddCircleFilled(at(v[0], v[1]), v[2] * u, col);
+            else dl->AddCircle(at(v[0], v[1]), v[2] * u, col, 0, th);
+            break;
+        case IconShape::Arc: {
+            const float rad = std::numbers::pi_v<float> / 180.f;
+            dl->PathArcTo(at(v[0], v[1]), v[2] * u, v[3] * rad, v[4] * rad);
+            dl->PathStroke(col, ImDrawFlags_None, th);
+            break;
+        }
+        case IconShape::Text: {
+            const float px = v[2] * u;
+            ImGui::PushFont(g_font_bold, px);
+            const ImVec2 ts = ImGui::CalcTextSize(p.text);
+            ImGui::PopFont();
+            const ImVec2 c = at(v[0], v[1]);
+            dl->AddText(g_font_bold, px, {c.x - ts.x / 2, c.y - ts.y / 2}, col, p.text);
+            break;
+        }
+        }
+    }
+}
 
 void palette_window(Workspace& ws) {
     ImGui::Begin("Components");
@@ -794,15 +935,21 @@ void palette_window(Workspace& ws) {
             if (ImGui::Selectable("##item", selected, ImGuiSelectableFlags_SpanAllColumns, {0, ImGui::GetFrameHeight() - 4})) ed.begin_place(CompType(t));
             ImGui::SameLine();
             ImGui::SetCursorScreenPos(p);
-            ImGui::PushFont(g_font_mono, 0);
-            ImGui::GetWindowDrawList()->AddRectFilled({p.x, p.y + 2}, {p.x + 34, p.y + ImGui::GetFrameHeight() - 6},
-                                                      ImGui::GetColorU32(ImGuiCol_FrameBg), 4);
-            ImVec2 ts = ImGui::CalcTextSize(ti.icon);
-            float iscale = std::min(1.f, 30.f / std::max(ts.x, 1.f));
-            ImGui::GetWindowDrawList()->AddText(g_font_mono, ImGui::GetFontSize() * 0.8f * iscale,
-                                                {p.x + 17 - ts.x * 0.4f * iscale, p.y + 4}, ImGui::GetColorU32(ImGuiCol_TextDisabled), ti.icon);
-            ImGui::PopFont();
-            ImGui::SetCursorScreenPos({p.x + 42, p.y + 1});
+            const float s = ws.ui_scale;
+            if (const auto icon = icon_of(CompType(t)); !icon.empty()) {
+                const float px = kPaletteIconPx * s;
+                draw_icon(ImGui::GetWindowDrawList(), icon, {p.x + 17 * s - px / 2, p.y + (ImGui::GetFrameHeight() - 4 - px) / 2}, px);
+            } else { // no icon yet: abbreviated text in a box
+                ImGui::PushFont(g_font_mono, 0);
+                ImGui::GetWindowDrawList()->AddRectFilled({p.x, p.y + 2}, {p.x + 34 * s, p.y + ImGui::GetFrameHeight() - 6},
+                                                          ImGui::GetColorU32(ImGuiCol_FrameBg), 4);
+                ImVec2 ts = ImGui::CalcTextSize(ti.icon);
+                float iscale = std::min(1.f, 30.f * s / std::max(ts.x, 1.f));
+                ImGui::GetWindowDrawList()->AddText(g_font_mono, ImGui::GetFontSize() * 0.8f * iscale,
+                                                    {p.x + 17 * s - ts.x * 0.4f * iscale, p.y + 4}, ImGui::GetColorU32(ImGuiCol_TextDisabled), ti.icon);
+                ImGui::PopFont();
+            }
+            ImGui::SetCursorScreenPos({p.x + 42 * s, p.y + 1});
             ImGui::TextUnformatted(ti.name);
             ImGui::Unindent(6);
             ImGui::PopID();
@@ -1503,6 +1650,50 @@ void draw_ui(Workspace& ws) {
     memory_window(ws);
     stats_overlay(ws);
     if (ws.show_demo) ImGui::ShowDemoWindow(&ws.show_demo);
+}
+
+// Draw the icon sheet (`--icon-sheet`): a window over the whole work area with one cell per
+// component type, in kTypes order, 10 per row. Each cell shows the icon large, the icon at
+// palette size and the type name; a type without an icon shows MISSING in red.
+// Call after draw_ui so it ends up on top.
+void icon_sheet_window(Workspace& ws) {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->WorkPos);
+    ImGui::SetNextWindowSize(vp->WorkSize);
+    ImGui::SetNextWindowViewport(vp->ID);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+    ImGui::Begin("##icon_sheet", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings |
+                                              ImGuiWindowFlags_NoMove);
+    ImGui::PopStyleVar();
+    // the docked panels are focused after this window appears and would cover it
+    ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+
+    constexpr int kCols = 10;
+    const int count = int(CompType::Count), rows = (count + kCols - 1) / kCols;
+    const float s = ws.ui_scale;
+    const float big = 48 * s, small = kPaletteIconPx * s, gap = 10 * s;
+    const ImVec2 origin = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
+    const float cw = avail.x / kCols, ch = avail.y / float(rows);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (int t = 0; t < count; ++t) {
+        const ImVec2 a{origin.x + cw * float(t % kCols), origin.y + ch * float(t / kCols)};
+        dl->AddRect(a, {a.x + cw, a.y + ch}, ImGui::GetColorU32(ImGuiCol_Border));
+        const float name_h = ImGui::GetFontSize();
+        const float y = a.y + (ch - big - gap - name_h) / 2; // top of the drawing
+        const auto icon = icon_of(CompType(t));
+        if (!icon.empty()) {
+            const float x = a.x + (cw - big - gap - small) / 2;
+            draw_icon(dl, icon, {x, y}, big);
+            draw_icon(dl, icon, {x + big + gap, y + (big - small) / 2}, small);
+        } else {
+            const ImVec2 ts = ImGui::CalcTextSize("MISSING");
+            dl->AddText({a.x + (cw - ts.x) / 2, y + (big - ts.y) / 2}, g_col.err, "MISSING");
+        }
+        const char* name = kTypes[t].name;
+        const ImVec2 ns = ImGui::CalcTextSize(name);
+        dl->AddText({a.x + (cw - ns.x) / 2, y + big + gap}, g_col.text, name);
+    }
+    ImGui::End();
 }
 
 } // namespace vs

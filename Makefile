@@ -43,11 +43,12 @@ MOD_vs.editor         := src/editor/editor.cppm     | std vs.model vs.io vs.rout
 MOD_vs.platform       := src/platform/platform.cppm | std
 MOD_vs.render         := src/render/canvas.cppm     | std vs.model
 MOD_vs.scene          := src/render/scene.cppm      | std vs.model vs.sim vs.render
-MOD_vs.ui             := src/ui/ui.cppm             | std vs.model vs.sim vs.editor vs.io vs.render vs.scene
+MOD_vs.icons          := src/ui/icons.cppm          | std vs.value vs.util vs.types
+MOD_vs.ui             := src/ui/ui.cppm             | std vs.model vs.sim vs.editor vs.io vs.render vs.scene vs.icons
 MOD_vs.app            := src/app/app.cppm           | std vs.model vs.sim vs.editor vs.io vs.render vs.scene vs.platform vs.ui
 
 CORE_MODS := vs.value vs.util vs.types vs.registry vs.model vs.io vs.sim
-GUI_MODS  := vs.route vs.arrange vs.editor vs.platform vs.render vs.scene vs.ui vs.app
+GUI_MODS  := vs.route vs.arrange vs.editor vs.platform vs.render vs.scene vs.icons vs.ui vs.app
 
 # module implementation units: <source> | <module CMI it implements>
 IMPL_sim  := src/sim/netlist.cpp src/sim/engine.cpp src/sim/simthread.cpp
@@ -121,12 +122,17 @@ $(BUILD)/test_engine: $(CORE_OBJ) $(BUILD)/obj/tests_test_engine.o
 	$(CXX) $(OPT) $(LDOPT) $^ -o $@
 $(BUILD)/test_editor: $(CORE_OBJ) $(call obj_of,src/editor/route.cppm) $(call obj_of,src/editor/arrange.cppm) $(call obj_of,src/editor/editor.cppm) $(BUILD)/obj/tests_test_editor.o
 	$(CXX) $(OPT) $(LDOPT) $^ -o $@
+# vs.icons has no GUI dependency, so its test links like the other headless ones
+$(BUILD)/obj/tests_test_icons.o: $(call cmi,vs.icons)
+$(BUILD)/test_icons: $(CORE_OBJ) $(call obj_of,src/ui/icons.cppm) $(BUILD)/obj/tests_test_icons.o
+	$(CXX) $(OPT) $(LDOPT) $^ -o $@
 $(BUILD)/bench: $(CORE_OBJ) $(BUILD)/obj/tests_bench.o
 	$(CXX) $(OPT) $(LDOPT) $^ -o $@
 
-test: $(BUILD)/test_engine $(BUILD)/test_editor
+test: $(BUILD)/test_engine $(BUILD)/test_editor $(BUILD)/test_icons
 	./$(BUILD)/test_engine
 	./$(BUILD)/test_editor
+	./$(BUILD)/test_icons
 bench: $(BUILD)/bench
 	./$(BUILD)/bench
 

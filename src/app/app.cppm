@@ -162,7 +162,9 @@ struct Args {
     double zoom = 0, cx = 0, cy = 0; // screenshot camera override (zoom > 0)
     double freq = -1;                // initial tick frequency (-1 = default)
     std::string script;              // UI automation script (see run_script)
+    double scale = 0;                // UI scale override (<= 0 = use the monitor's content scale)
     bool empty = false;
+    bool icon_sheet = false;         // cover the window with the icon sheet (visual check of the icons)
 };
 
 enum DialogTag { TagOpen = 1, TagSaveAs, TagExport, TagLoadMem, TagSaveMem };
@@ -176,7 +178,8 @@ public:
         ws_ = std::make_unique<Workspace>();
         Workspace& ws = *ws_;
         if (!ws.canvas.init(platform::gl_proc)) return 1;
-        ws.ui_scale = platform::content_scale();
+        // --scale pins the UI scale so screenshots look the same on any monitor
+        ws.ui_scale = args_.scale > 0 ? float(args_.scale) : platform::content_scale();
         ws.dark = !args_.light;
         load_fonts(ws.ui_scale);
         apply_theme(ws.dark, ws.ui_scale);
@@ -228,6 +231,7 @@ public:
             ImGui::NewFrame();
             const double tu = platform::now();
             draw_ui(ws);
+            if (args_.icon_sheet) icon_sheet_window(ws);
             if (args_.stats && platform::now() - tu > 0.02) std::println("ui {:.1f} ms", (platform::now() - tu) * 1e3);
             handle_events();
             handle_requests();
@@ -278,6 +282,8 @@ private:
     //   move <wx> <wy>   mouse to a world position on the canvas
     //   down | up        left button
     //   click <wx> <wy>  move + down + up      dblclick <wx> <wy>
+    //   uiclick <px> <py>  click at a window pixel (reaches panels and the toolbar,
+    //                      which world coordinates cannot address)
     //   key <A-Z|0-9|Escape|Delete>
     //   place <Type Name>  start placing a component type
     //   wait <frames>    tidy  (tidy all wires)
@@ -312,6 +318,12 @@ private:
                 script_queue_.push_back([&io] { io.AddMouseButtonEvent(0, true); });
                 script_queue_.push_back([&io] { io.AddMouseButtonEvent(0, false); });
             }
+        } else if (cmd == "uiclick") {
+            float px = 0, py = 0;
+            in >> px >> py;
+            io.AddMousePosEvent(px, py);
+            script_queue_.push_back([&io] { io.AddMouseButtonEvent(0, true); });
+            script_queue_.push_back([&io] { io.AddMouseButtonEvent(0, false); });
         } else if (cmd == "down") io.AddMouseButtonEvent(0, true);
         else if (cmd == "up") io.AddMouseButtonEvent(0, false);
         else if (cmd == "wait") in >> script_wait_;
@@ -624,14 +636,16 @@ int run_app(int argc, char** argv) {
         else if (s == "--hidden") a.hidden = true;
         else if (s == "--stats") a.stats = true;
         else if (s == "--script") a.script = next();
+        else if (s == "--scale") a.scale = std::atof(next().c_str()); // non-numeric parses as 0 = ignored
         else if (s == "--empty") a.empty = true;
+        else if (s == "--icon-sheet") a.icon_sheet = true;
         else if (s == "--save-demo") {
             auto path = next();
             bool ok = save_file(demo_project(), path);
             std::println("{} {}", ok ? "wrote" : "failed to write", path);
             return ok ? 0 : 1;
         } else if (s == "-h" || s == "--help") {
-            std::println("usage: vibesim [file.vsim] [--demo] [--light] [--run]\n"
+            std::println("usage: vibesim [file.vsim] [--demo] [--light] [--run] [--scale S] [--icon-sheet]\n"
                          "               [--screenshot out.png [--frames N] [--size WxH] [--hidden]]\n"
                          "               [--save-demo out.vsim]");
             return 0;

@@ -1,0 +1,4 @@
+# One click on the zoom control's "+": 100% -> 150%.
+# Pixels are valid for: --demo --scale 1 --size 1500x900 --zoom 14 --center 0,0
+uiclick 1195 629
+wait 2

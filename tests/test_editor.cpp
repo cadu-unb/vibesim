@@ -261,6 +261,71 @@ static void test_subcircuit_editing() {
     CHECK(ed.proj.circuits.size() == 2 && ed.proj.circuits[0].name == "and2" && ed.proj.circuits[1].comps.size() == 1, "redo all");
 }
 
+// Circuit names in list order, joined with commas.
+static std::string circuit_order(const Project& p) {
+    std::string s;
+    for (auto& c : p.circuits) s += (s.empty() ? "" : ",") + c.name;
+    return s;
+}
+
+static void test_move_circuit() {
+    Editor ed;
+    ed.proj.circuits[0].name = "a";
+    ed.add_circuit("b");
+    ed.add_circuit("c");
+    ed.proj.main = 0;
+    ed.set_view(0, {7}); // a non-empty path, to see that a move keeps it
+    CHECK(circuit_order(ed.proj) == "a,b,c", "starting order, got {}", circuit_order(ed.proj));
+
+    // refusals: nothing moves and no undo step is created
+    CHECK(!ed.move_circuit(0, -1), "first circuit cannot go up");
+    CHECK(circuit_order(ed.proj) == "a,b,c", "order kept after refused up, got {}", circuit_order(ed.proj));
+    CHECK(!ed.move_circuit(2, +1), "last circuit cannot go down");
+    CHECK(circuit_order(ed.proj) == "a,b,c", "order kept after refused down, got {}", circuit_order(ed.proj));
+    CHECK(!ed.move_circuit(0, 2), "delta other than -1/+1 is refused");
+    CHECK(circuit_order(ed.proj) == "a,b,c", "order kept after refused delta, got {}", circuit_order(ed.proj));
+    CHECK(!ed.move_circuit(0, 0) && !ed.move_circuit(-1, +1) && !ed.move_circuit(3, -1), "zero delta and bad source refused");
+    CHECK(circuit_order(ed.proj) == "a,b,c" && ed.proj.main == 0 && ed.view == 0, "refusals leave main and view alone");
+
+    CHECK(ed.move_circuit(0, +1), "move a down");
+    CHECK(circuit_order(ed.proj) == "b,a,c", "order is b,a,c, got {}", circuit_order(ed.proj));
+    CHECK(ed.proj.circuits[ed.proj.main].name == "a", "main is still a, got {}", ed.proj.circuits[ed.proj.main].name);
+    CHECK(ed.circ().name == "a", "viewed circuit is still a, got {}", ed.circ().name);
+    CHECK(ed.view_path == std::vector<u32>{7}, "navigation path kept");
+
+    CHECK(ed.undo(), "undo the move");
+    CHECK(circuit_order(ed.proj) == "a,b,c", "undo restores the order, got {}", circuit_order(ed.proj));
+    CHECK(ed.proj.main == 0 && ed.proj.circuits[ed.proj.main].name == "a", "undo restores main");
+    // the refused calls pushed nothing: the next undo steps are the two add_circuit calls
+    CHECK(ed.undo() && ed.undo() && ed.proj.circuits.size() == 1 && !ed.undo(), "refused moves left no undo step");
+
+    // moving the neighbour of main/view: both still follow their circuit
+    Editor e2;
+    e2.proj.circuits[0].name = "a";
+    e2.add_circuit("b");
+    e2.add_circuit("c");
+    e2.proj.main = 1;
+    e2.set_view(1);
+    CHECK(e2.move_circuit(2, -1), "move c up");
+    CHECK(circuit_order(e2.proj) == "a,c,b", "order is a,c,b, got {}", circuit_order(e2.proj));
+    CHECK(e2.proj.circuits[e2.proj.main].name == "b" && e2.circ().name == "b", "main and view follow b");
+
+    // sub-circuit instances point at circuits by name, so a move leaves them alone
+    Editor e3;
+    build_and(e3);
+    e3.proj.circuits[0].name = "andgate";
+    e3.add_circuit("top");
+    e3.begin_place(CompType::SubCircuit, "andgate");
+    click(e3, at(10, 10));
+    e3.select_tool(Tool::Select);
+    CHECK(e3.move_circuit(1, -1), "move top above andgate");
+    CHECK(circuit_order(e3.proj) == "top,andgate", "order is top,andgate, got {}", circuit_order(e3.proj));
+    int top = e3.proj.find("top");
+    CHECK(top == 0 && e3.proj.circuits[top].comps.size() == 1 && e3.proj.circuits[top].comps[0].p.sub == "andgate",
+          "instance still points at andgate");
+    CHECK(layout_of(e3.proj.circuits[top].comps[0], &e3.proj).ports.size() == 3, "instance still resolves its 3 ports");
+}
+
 static int wire_length(const Circuit& c) {
     int n = 0;
     for (auto& w : c.wires) n += (w.b.x - w.a.x) + (w.b.y - w.a.y);
@@ -444,6 +509,7 @@ int main() {
                  {"smart routing", test_smart_route}, {"tidy wires", test_tidy}, {"auto-arrange", test_arrange},
                  {"L-wires + merge", test_l_wire_and_normalize}, {"select/copy/paste/delete", test_select_copy_paste_delete},
                  {"rotate + properties", test_rotate_and_props}, {"subcircuit editing", test_subcircuit_editing},
+                 {"move circuit", test_move_circuit},
                  {"canvas pointer (snap, click-toggle, branch)", test_canvas_pointer}};
     for (auto& t : tests) {
         int before = g_fail;

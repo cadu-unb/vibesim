@@ -1095,6 +1095,22 @@ public:
         touch();
         return true;
     }
+    // Swap circuit `ci` with its neighbour (delta -1 = up, +1 = down). False, with nothing
+    // changed, when delta is not -1/+1 or either index is outside the list.
+    bool move_circuit(int ci, int delta) {
+        const int n = int(proj.circuits.size()), cj = ci + delta;
+        if ((delta != -1 && delta != 1) || ci < 0 || ci >= n || cj < 0 || cj >= n) return false;
+        checkpoint_full();
+        std::swap(proj.circuits[ci], proj.circuits[cj]);
+        // main and view follow their circuit, not the slot. No set_view(): the viewed circuit
+        // is the same one, so the navigation path and the selection stay valid.
+        // Sub-circuit instances refer to circuits by name, so they need no fixing.
+        auto follow = [&](int& i) { i = i == ci ? cj : i == cj ? ci : i; };
+        follow(proj.main);
+        follow(view);
+        touch();
+        return true;
+    }
 
     // Merge collinear overlapping wires and drop zero-length ones.
     void normalize_wires() {

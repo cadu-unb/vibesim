@@ -36,8 +36,9 @@ make asan     # tests under AddressSanitizer + UBSan
 ```
 
 Screenshot / automation flags (used for testing): `--screenshot out.png [--frames N] [--size WxH]
-[--hidden] [--zoom Z --center x,y] [--run --freq HZ] [--script file] [--stats]`.
-Scripts drive the UI one command per frame: `move/click/dblclick X Y` (world coords), `down`, `up`, `wait N`,
+[--hidden] [--zoom Z --center x,y] [--run --freq HZ] [--script file] [--stats] [--scale S] [--icon-sheet]`.
+Scripts drive the UI one command per frame: `move/click/dblclick X Y` (world coords),
+`uiclick PX PY` (window pixels, reaches panels and the toolbar), `down`, `up`, `wait N`,
 `key K`, `place TYPE`, `scroll DX DY` (touchpad), `wheel DY` (mouse), `pinch SCALE`, `tidy`, `arrange`.
 
 ### Editing

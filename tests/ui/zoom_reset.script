@@ -1,0 +1,6 @@
+# One click on "+" (100% -> 150%), then one click on the percentage (back to 100%).
+# Pixels are valid for: --demo --scale 1 --size 1500x900 --zoom 14 --center 0,0
+uiclick 1195 629
+wait 2
+uiclick 1155 629
+wait 2
