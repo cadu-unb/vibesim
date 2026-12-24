@@ -8,20 +8,19 @@ Comandos de commit prontos, para colar no terminal do Ubuntu (o commit é feito 
 
 Em ordem de execução: o que deve ser commitado primeiro está no topo.
 
-### Revisa o plano e registra a fase 03 do bloco 01
-Retorno e verificação da fase 03 do bloco 01 (aprovada) e a revisão geral do plano: uma fase nova, sete fases ajustadas e quatro decisões abertas. Só arquivos de `_plan`. Cole:
+### Implementa o bloco 03 (zoom clicável e menus)
+Menus `Project`, `Window` e `Help` no estilo do Logisim e cliques por nome nos scripts; fases 02 e 03 do bloco 03 e fase 05 do bloco 01 aprovadas, fechando o bloco 03. Cole:
 
 ```bash
-git add CHANGELOG.md _plan/Implementacao _plan/Retorno/Bloco_01/Fase_03.md _plan/Verificacao/Bloco_01/Fase_03.md _plan/_duvidas/02_revisao_do_plano.md
+git add CHANGELOG.md README.md src/app/app.cppm src/platform/platform.cppm src/ui/ui.cppm tests/ui _plan/Retorno/Bloco_01/Fase_05.md _plan/Verificacao/Bloco_01/Fase_05.md _plan/Retorno/Bloco_03 _plan/Verificacao/Bloco_03
 git commit -F - <<'EOF'
-plan: revisa o plano e registra a fase 03 do bloco 01
+feat: implementa o bloco 03 (zoom clicável e menus)
 
-- retorno e verificação da fase 03 do bloco 01 (29 ícones restantes)
-- fase nova no bloco 01: cliques por nome nos scripts (uiclick @nome)
-- fase 04 do bloco 01 ganha folha de ícones em escala maior e teste de ordem
-- fases dos blocos 02 e 03 passam a usar cliques por nome
-- critério do Random Generator troca make asan por make debug
-- índice com ordem de execução e arquivo de dúvidas da revisão
+- menus Project, Window e Help na ordem do Logisim, com View depois deles
+- Project move, define como principal e remove circuitos; Window minimiza, maximiza e fecha; Help abre o About
+- os 15 itens do Logisim sem função equivalente aparecem desativados
+- scripts de captura clicam por nome (uiclick @nome) em vez de pixel
+- retornos e verificações das fases em _plan
 EOF
 git push origin ux-visual-improvements
 ```
@@ -30,9 +29,8 @@ git push origin ux-visual-improvements
 
 Cada bloco vira uma entrada em "Pendentes" quando for concluído. Detalhes em [_plan/Implementacao/indice.md](_plan/Implementacao/indice.md).
 
-- **Bloco 01 · Ícones gráficos na paleta**: apoio de captura (`--scale`, `uiclick`), módulo de ícones para os 50 tipos de componente, ícone de pasta e hierarquia.
-- **Bloco 02 · Barra de ferramentas e botões de circuito**: mover circuitos, botões `+` `↑` `↓` `✕`, barra com ícones e atalhos de pinos, NOT, AND e OR.
-- **Bloco 03 · Zoom clicável e menus**: controle de zoom e menus Project, Window e Help.
+- **Bloco 01 · Ícones gráficos na paleta**: falta só a fase 04 (ícone de pasta e hierarquia, folha de ícones em escala maior, teste de ordem dos ícones).
+- **Bloco 02 · Barra de ferramentas e botões de circuito**: faltam os botões `+` `↑` `↓` `✕`, a barra com ícones e os atalhos de pinos, NOT, AND e OR.
 - **Bloco 04 · Componentes que faltam**: paridade ímpar e par, Bit Finder, gerador aleatório; segunda leva (transistor, porta de transmissão, joystick, teclado, TTY) bloqueada até replanejar.
 - **Bloco 05 · Aparência do subcircuito**: reservado, sem fases. Vai mexer no formato `.vsim`.
 
@@ -40,6 +38,9 @@ Cada bloco vira uma entrada em "Pendentes" quando for concluído. Detalhes em [_
 
 Mais recente no topo: data, hash e assunto do commit.
 
+- 2026-12-23 · `39e77f0` · +
+- 2026-12-10 · `c63c9b4` · +
+- 2026-12-10 · `631d998` · plan: revisa o plano e registra a fase 03 do bloco 01
 - 2026-12-10 · `6a6425f` · feat: implementa primeiras fases dos blocos 01, 02 e 03 (2º commit: 29 ícones restantes, fase 03 do bloco 01)
 - 2026-12-10 · `3c935cc` · feat: implementa primeiras fases dos blocos 01, 02 e 03 (1º commit: código das fases B01·F01, B01·F02, B02·F01 e B03·F01)
 - 2026-12-10 · `0024297` · plan: planeja interface no estilo Logisim em 4 blocos (6º commit: verificação do bloco 02 fase 01)

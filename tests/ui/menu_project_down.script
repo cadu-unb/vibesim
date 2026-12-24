@@ -1,0 +1,6 @@
+# Opens the Project menu and picks Move Circuit Down: the viewed circuit goes one row down.
+# For: --gallery --scale 1 --size 1500x900
+uiclick @menu.Project
+wait 2
+uiclick @menu.Project.Move Circuit Down
+wait 2

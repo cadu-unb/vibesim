@@ -284,6 +284,8 @@ private:
     //   click <wx> <wy>  move + down + up      dblclick <wx> <wy>
     //   uiclick <px> <py>  click at a window pixel (reaches panels and the toolbar,
     //                      which world coordinates cannot address)
+    //   uiclick @<name>  click the centre of a named target of the last frame (see
+    //                    Workspace::targets); the name runs to the end of the line
     //   key <A-Z|0-9|Escape|Delete>
     //   place <Type Name>  start placing a component type
     //   wait <frames>    tidy  (tidy all wires)
@@ -320,7 +322,16 @@ private:
             }
         } else if (cmd == "uiclick") {
             float px = 0, py = 0;
-            in >> px >> py;
+            if ((in >> std::ws).peek() == '@') {
+                in.get();
+                std::string name;
+                std::getline(in, name);
+                while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back()))) name.pop_back(); // CRLF files
+                auto it = ws.targets.find(name);
+                if (it == ws.targets.end()) { std::println(std::cerr, "script: unknown target '{}'", name); return; }
+                px = (it->second.min.x + it->second.max.x) / 2;
+                py = (it->second.min.y + it->second.max.y) / 2;
+            } else in >> px >> py;
             io.AddMousePosEvent(px, py);
             script_queue_.push_back([&io] { io.AddMouseButtonEvent(0, true); });
             script_queue_.push_back([&io] { io.AddMouseButtonEvent(0, false); });
@@ -510,6 +521,8 @@ private:
             case Request::ExportPng: platform::save_dialog(TagExport, platform::FilterPng, "circuit.png"); break;
             case Request::LoadMemory: platform::open_dialog(TagLoadMem, platform::FilterAny, ""); break;
             case Request::SaveMemory: platform::save_dialog(TagSaveMem, platform::FilterAny, "memory.hex"); break;
+            case Request::Minimize: platform::minimize_window(); break;
+            case Request::Maximize: platform::maximize_window(); break;
             case Request::Quit: if (ws.ed.dirty) ask(Pending::Quit); else { quit_confirmed_ = true; platform::request_quit(); } break;
             }
         }

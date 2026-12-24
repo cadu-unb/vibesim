@@ -1,0 +1,6 @@
+# Opens the Help menu and picks About...: the About VibeSim dialog shows.
+# For: --gallery --scale 1 --size 1500x900
+uiclick @menu.Help
+wait 2
+uiclick @menu.Help.About...
+wait 2

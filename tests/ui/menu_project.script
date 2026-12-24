@@ -1,0 +1,4 @@
+# Opens the Project menu.
+# For: --gallery --scale 1 --size 1500x900
+uiclick @menu.Project
+wait 2

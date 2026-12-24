@@ -167,6 +167,12 @@ void* gl_proc(const char* name) { return reinterpret_cast<void*>(SDL_GL_GetProcA
 
 void set_title(const std::string& t) { SDL_SetWindowTitle(g_window, t.c_str()); }
 
+// Minimize the application window to the task bar.
+void minimize_window() { SDL_MinimizeWindow(g_window); }
+
+// Maximize the application window to fill the usable area of its display.
+void maximize_window() { SDL_MaximizeWindow(g_window); }
+
 void set_vsync(bool on) { SDL_GL_SetSwapInterval(on ? 1 : 0); }
 
 double now() { return double(SDL_GetTicksNS()) * 1e-9; }
