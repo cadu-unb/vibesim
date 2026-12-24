@@ -74,8 +74,8 @@ Pins, probes and clocks of the main circuit are recorded in the **Timing** panel
   negation), buffer, controlled buffer/inverter (tri-state)
 - **Plexers**: multiplexer, demultiplexer, decoder, priority encoder, bit selector
 - **Arithmetic**: adder, subtractor, multiplier, divider, negator, comparator (signed/unsigned), shifter
-  (logical/arithmetic/rotate), bit counter
-- **Memory**: D/T/JK/SR flip-flops (async set/reset), register, counter, shift register, RAM, ROM
+  (logical/arithmetic/rotate), bit counter, bit finder (lowest/highest one or zero)
+- **Memory**: D/T/JK/SR flip-flops (async set/reset), register, counter, shift register, RAM, ROM, random generator
 - **I/O**: button, LED, 7-segment display, hex digit display, LED matrix
 - Subcircuits and text labels
 

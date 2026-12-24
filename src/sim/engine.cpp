@@ -15,6 +15,20 @@ u32 state_len(const Netlist& nl, u32 i) {
 constexpr bool is_one(const Value& v) { return v.bit(0) == 1; }
 constexpr bool is_zero(const Value& v) { return v.bit(0) == 0; }
 
+// Random Generator: the 48-bit linear congruential generator also used by java.util.Random.
+constexpr u64 kRngMul = 0x5DEECE66Dull, kRngAdd = 0xB, kRngMask = (1ull << 48) - 1;
+
+// Return the generator state a simulation starts from. Seed 0 asks for a different sequence
+// on every (re)start, so it is replaced by the system clock mixed with `key`, which keeps two
+// generators loaded in the same instant apart.
+u64 rng_initial(u64 seed, u64 key) {
+    if (seed == 0) seed = u64(std::chrono::system_clock::now().time_since_epoch().count()) ^ (key * 0x9E3779B97F4A7C15ull);
+    return (seed ^ kRngMul) & kRngMask;
+}
+
+// Advance a generator state by one step.
+constexpr u64 rng_next(u64 s) { return (s * kRngMul + kRngAdd) & kRngMask; }
+
 } // namespace
 
 void Engine::load(std::shared_ptr<const Netlist> nl, const Engine* prev) {
@@ -53,6 +67,7 @@ void Engine::load(std::shared_ptr<const Netlist> nl, const Engine* prev) {
         case CompType::DFF: case CompType::TFF: case CompType::JKFF: case CompType::SRFF:
         case CompType::Register: case CompType::Counter: case CompType::RAM: st[1] = 2; break;
         case CompType::ShiftRegister: st[0] = 2; break;
+        case CompType::RandomGenerator: st[0] = st[2] = rng_initial(ext_[i].param, ext_[i].key); st[1] = 2; break;
         default: break;
         }
     }
@@ -251,7 +266,9 @@ void Engine::eval(u32 ci) {
         out(c, 0, rv, rx);
         break;
     }
-    case CompType::Xor: case CompType::Xnor: {
+    case CompType::Xor: case CompType::Xnor: case CompType::OddParity: case CompType::EvenParity: {
+        // The parity gates have no "exactly one" mode: they always count ones, per bit.
+        const bool parity = is_parity(c.type);
         const int n = std::clamp<int>(c.n, 2, 32);
         u64 px = 0, pv = 0, one = 0, two = 0;
         for (int i = 0; i < n; ++i) {
@@ -263,8 +280,8 @@ void Engine::eval(u32 ci) {
             two |= one & kv;
             one |= kv;
         }
-        u64 rv = (c.mode == 1 ? (one & ~two) : pv) | px;
-        if (c.type == CompType::Xnor) rv = ~rv | px;
+        u64 rv = (c.mode == 1 && !parity ? (one & ~two) : pv) | px;
+        if (c.type == CompType::Xnor || c.type == CompType::EvenParity) rv = ~rv | px;
         out(c, 0, rv, px);
         break;
     }
@@ -390,6 +407,16 @@ void Engine::eval(u32 ci) {
         if (a.x) out(c, 0, ~0ull, ~0ull); else out(c, 0, u64(std::popcount(a.v)), 0);
         break;
     }
+    case CompType::BitFinder: { // mode bit 0: highest-order instead of lowest; bit 1: look for a zero
+        Value a = in(c, 2);
+        if (a.x) { out(c, 0, ~0ull, ~0ull); out(c, 1, ~0ull, ~0ull); break; }
+        // Searching for a zero is searching for a one in the complement, within the input width.
+        const u64 bits = (c.mode & 2 ? ~a.v : a.v) & width_mask(c.w);
+        const u64 index = !bits ? 0 : c.mode & 1 ? u64(std::bit_width(bits) - 1) : u64(std::countr_zero(bits));
+        out(c, 0, index, 0);
+        out(c, 1, bits != 0, 0);
+        break;
+    }
     case CompType::BitExtender: {
         Value a = in(c, 0);
         const int wi = std::min<int>(c.w, c.w2);
@@ -456,6 +483,15 @@ void Engine::eval(u32 ci) {
         }
         out(c, 4, st[0], 0);
         out(c, 5, en && st[0] == max, 0);
+        break;
+    }
+    case CompType::RandomGenerator: { // ports Q, clk, en, rst; st = current state, last clock level, initial state
+        const int now = in(c, 1).bit(0);
+        const bool edge = c.mode == 0 ? (st[1] == 0 && now == 1) : (st[1] == 1 && now == 0);
+        st[1] = u64(now);
+        if (is_one(in(c, 3))) st[0] = st[2];
+        else if (edge && !is_zero(in(c, 2))) st[0] = rng_next(st[0]);
+        out(c, 0, (st[0] >> 12) & m, 0);
         break;
     }
     case CompType::ShiftRegister: {

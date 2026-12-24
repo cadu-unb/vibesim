@@ -114,6 +114,7 @@ void build_scene(Scene& s, const Circuit& circ, const std::vector<Layout>& layou
             }
             break;
         }
+        case CompType::OddParity: case CompType::EvenParity: shape(SH_BOX); break; // vs.ui writes 2k+1 / 2k inside
         case CompType::Not: case CompType::Buffer: shape(SH_TRI, bub); break;
         case CompType::CtrlBuffer: case CompType::CtrlInverter: shape(SH_TRI, bub); line(-2, 2, -2, 0.67f); break;
         case CompType::Mux: shape(SH_MUX); line(-2, float(b.max.y), -2, float(b.max.y) - 0.5f); break;

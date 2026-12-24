@@ -326,6 +326,7 @@ struct Builder {
                 case CompType::Button: st = 1; break;
                 case CompType::DFF: case CompType::TFF: case CompType::JKFF: case CompType::SRFF:
                 case CompType::Register: case CompType::Counter: st = 2; break;
+                case CompType::RandomGenerator: st = 3; break; // current state, last clock level, state at simulation start
                 case CompType::ShiftRegister: st = 1 + std::max<u32>(1, k.p.inputs); break;
                 case CompType::RAM: st = 2; [[fallthrough]];
                 case CompType::ROM: {

@@ -8,18 +8,19 @@ Comandos de commit prontos, para colar no terminal do Ubuntu (o commit é feito 
 
 Em ordem de execução: o que deve ser commitado primeiro está no topo.
 
-### Implementa o bloco 03 (zoom clicável e menus)
-Menus `Project`, `Window` e `Help` no estilo do Logisim e cliques por nome nos scripts; fases 02 e 03 do bloco 03 e fase 05 do bloco 01 aprovadas, fechando o bloco 03. Cole:
+### Implementa a primeira leva do bloco 04 (quatro componentes novos)
+Odd Parity, Even Parity, Bit Finder e Random Generator; fases 01 (com ressalvas), 02 e 03 aprovadas. A fase 04 (segunda leva) segue bloqueada até replanejar. Também conserta o `HEAD`, que não compila desde o commit `af2c5d9`. Cole:
 
 ```bash
-git add CHANGELOG.md README.md src/app/app.cppm src/platform/platform.cppm src/ui/ui.cppm tests/ui _plan/Retorno/Bloco_01/Fase_05.md _plan/Verificacao/Bloco_01/Fase_05.md _plan/Retorno/Bloco_03 _plan/Verificacao/Bloco_03
+git add CHANGELOG.md README.md src/model/types.cppm src/model/registry.cppm src/sim/engine.cpp src/sim/netlist.cpp src/render/scene.cppm src/ui/icons.cppm src/ui/ui.cppm tests/test_engine.cpp _plan/Implementacao/Bloco_04/Fase_01.md _plan/Retorno/Bloco_04 _plan/Verificacao/Bloco_04
 git commit -F - <<'EOF'
-feat: implementa o bloco 03 (zoom clicável e menus)
+feat: adiciona Odd Parity, Even Parity, Bit Finder e Random Generator
 
-- menus Project, Window e Help na ordem do Logisim, com View depois deles
-- Project move, define como principal e remove circuitos; Window minimiza, maximiza e fecha; Help abre o About
-- os 15 itens do Logisim sem função equivalente aparecem desativados
-- scripts de captura clicam por nome (uiclick @nome) em vez de pixel
+- portas de paridade na categoria Gates, com 2 a 32 entradas e barramento
+- Bit Finder em Arithmetic: acha o primeiro ou o último bit 1 ou 0
+- Random Generator em Memory: sequência de 48 bits com semente, enable e reset
+- ícone de paleta e testes de motor para cada tipo novo
+- completa o que o commit anterior levou pela metade em ui.cppm e README
 - retornos e verificações das fases em _plan
 EOF
 git push origin ux-visual-improvements
@@ -31,13 +32,15 @@ Cada bloco vira uma entrada em "Pendentes" quando for concluído. Detalhes em [_
 
 - **Bloco 01 · Ícones gráficos na paleta**: falta só a fase 04 (ícone de pasta e hierarquia, folha de ícones em escala maior, teste de ordem dos ícones).
 - **Bloco 02 · Barra de ferramentas e botões de circuito**: faltam os botões `+` `↑` `↓` `✕`, a barra com ícones e os atalhos de pinos, NOT, AND e OR.
-- **Bloco 04 · Componentes que faltam**: paridade ímpar e par, Bit Finder, gerador aleatório; segunda leva (transistor, porta de transmissão, joystick, teclado, TTY) bloqueada até replanejar.
+- **Bloco 04 · Componentes que faltam**: falta a segunda leva (transistor, porta de transmissão, joystick, teclado, TTY), bloqueada até replanejar.
 - **Bloco 05 · Aparência do subcircuito**: reservado, sem fases. Vai mexer no formato `.vsim`.
 
 ## Commitados
 
 Mais recente no topo: data, hash e assunto do commit.
 
+- 2026-12-23 · `af2c5d9` · feat: implementa o bloco 03 (zoom clicável e menus) (2º commit; levou também parte da fase 01 do bloco 04 em `ui.cppm` e `README.md`)
+- 2026-12-23 · `9eb8e89` · feat: implementa o bloco 03 (zoom clicável e menus) (1º commit)
 - 2026-12-23 · `39e77f0` · +
 - 2026-12-10 · `c63c9b4` · +
 - 2026-12-10 · `631d998` · plan: revisa o plano e registra a fase 03 do bloco 01

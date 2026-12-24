@@ -39,7 +39,8 @@ Pontos a tocar (todo tipo novo passa por eles):
 
 ## Depende de
 
-- Blocos 01, 02 e 03 aprovados (decisão do usuário sobre a ordem). No mínimo, tecnicamente: Bloco 01 completo (módulo de ícones e `tests/test_icons.cpp`).
+- Bloco 01 · Fases 02 e 03 (módulo de ícones com os 50 tipos e `tests/test_icons.cpp`), já aprovadas. É a única dependência técnica.
+- **Decisão do usuário (2026-12-23):** o Bloco 04 roda agora, antes das fases que faltam dos blocos 01 (Fase 04) e 02 (Fases 02 a 04). Isso substitui a ordem anterior ("só depois dos blocos 01 a 03"). Consequência: a paleta ainda não tem ícone de pasta e a barra de ferramentas ainda é de texto; nenhum critério desta fase depende disso.
 
 ## Escopo
 

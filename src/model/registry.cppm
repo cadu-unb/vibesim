@@ -34,6 +34,7 @@ constexpr const char* kExtModes[] = {"Zero", "One", "Sign"};
 constexpr const char* kCmpModes[] = {"Unsigned", "Signed"};
 constexpr const char* kTrigModes[] = {"Rising edge", "Falling edge"};
 constexpr const char* kPullModes[] = {"Pull down (0)", "Pull up (1)", "Pull to error"};
+constexpr const char* kFindModes[] = {"Lowest-order one", "Highest-order one", "Lowest-order zero", "Highest-order zero"};
 constexpr const char* kXorModes[] = {"Odd parity", "Exactly one"};
 } // namespace detail
 
@@ -63,6 +64,8 @@ inline const TypeInfo kTypes[] = {
     {.name = "Buffer", .category = "Gates", .flags = PF_WIDTH | PF_FACING | PF_LABEL, .icon = "1"},
     {.name = "Controlled Buffer", .category = "Gates", .flags = PF_WIDTH | PF_FACING | PF_LABEL, .icon = "TRI"},
     {.name = "Controlled Inverter", .category = "Gates", .flags = PF_WIDTH | PF_FACING | PF_LABEL, .icon = "!TRI"},
+    {.name = "Odd Parity", .category = "Gates", .flags = kGateFlags, .icon = "2k+1"},
+    {.name = "Even Parity", .category = "Gates", .flags = kGateFlags, .icon = "2k"},
 
     {.name = "Multiplexer", .category = "Plexers", .flags = PF_WIDTH | PF_SEL | PF_FACING | PF_LABEL, .icon = "MUX"},
     {.name = "Demultiplexer", .category = "Plexers", .flags = PF_WIDTH | PF_SEL | PF_FACING | PF_LABEL, .icon = "DMX"},
@@ -78,6 +81,7 @@ inline const TypeInfo kTypes[] = {
     {.name = "Comparator", .category = "Arithmetic", .flags = PF_WIDTH | PF_MODE | PF_FACING | PF_LABEL, .modes = detail::kCmpModes, .mode_label = "Numeric type", .icon = "CMP"},
     {.name = "Shifter", .category = "Arithmetic", .flags = PF_WIDTH | PF_MODE | PF_FACING | PF_LABEL, .modes = detail::kShiftModes, .mode_label = "Shift type", .icon = "<<"},
     {.name = "Bit Counter", .category = "Arithmetic", .flags = PF_WIDTH | PF_FACING | PF_LABEL, .icon = "#"},
+    {.name = "Bit Finder", .category = "Arithmetic", .flags = PF_WIDTH | PF_MODE | PF_FACING | PF_LABEL, .modes = detail::kFindModes, .mode_label = "Type", .icon = "?"},
 
     {.name = "D Flip-Flop", .category = "Memory", .flags = PF_MODE | PF_LABEL, .modes = detail::kTrigModes, .mode_label = "Trigger", .icon = "D"},
     {.name = "T Flip-Flop", .category = "Memory", .flags = PF_MODE | PF_LABEL, .modes = detail::kTrigModes, .mode_label = "Trigger", .icon = "T"},
@@ -88,6 +92,7 @@ inline const TypeInfo kTypes[] = {
     {.name = "Shift Register", .category = "Memory", .flags = kSeqFlags | PF_INPUTS, .inputs_label = "Stages", .modes = detail::kTrigModes, .mode_label = "Trigger", .icon = "SHR"},
     {.name = "RAM", .category = "Memory", .flags = PF_WIDTH | PF_SEL | PF_LABEL | PF_DATA | PF_MODE, .sel_label = "Address bits", .modes = detail::kTrigModes, .mode_label = "Trigger", .icon = "RAM"},
     {.name = "ROM", .category = "Memory", .flags = PF_WIDTH | PF_SEL | PF_LABEL | PF_DATA, .sel_label = "Address bits", .icon = "ROM"},
+    {.name = "Random Generator", .category = "Memory", .flags = kSeqFlags | PF_VALUE, .modes = detail::kTrigModes, .mode_label = "Trigger", .icon = "RNG"},
 
     {.name = "Button", .category = "I/O", .flags = PF_FACING | PF_LABEL, .icon = "BTN"},
     {.name = "LED", .category = "I/O", .flags = PF_COLOR | PF_LABEL | PF_FACING, .icon = "LED"},
@@ -108,7 +113,10 @@ inline std::optional<CompType> type_from_name(std::string_view n) {
     return std::nullopt;
 }
 
-constexpr bool is_gate(CompType t) { return t >= CompType::And && t <= CompType::Xnor && t != CompType::Not; }
+// True for the two parity gates, drawn as a labelled box instead of a gate shape.
+constexpr bool is_parity(CompType t) { return t == CompType::OddParity || t == CompType::EvenParity; }
+// True for the multi-input gates: 2-32 inputs with per-input negation, output on port 0.
+constexpr bool is_gate(CompType t) { return (t >= CompType::And && t <= CompType::Xnor && t != CompType::Not) || is_parity(t); }
 constexpr bool gate_negated_output(CompType t) { return t == CompType::Nand || t == CompType::Nor || t == CompType::Xnor; }
 
 constexpr int clog2(u64 n) { int b = 0; while ((1ull << b) < n) ++b; return b; }
@@ -132,11 +140,13 @@ Component make_component(CompType t) {
     case CompType::BitSelector: p.width = 8; p.width2 = 1; break;
     case CompType::Adder: case CompType::Subtractor: case CompType::Multiplier: case CompType::Divider:
     case CompType::Negator: case CompType::Comparator: case CompType::Shifter: case CompType::BitCounter:
+    case CompType::BitFinder:
         p.width = 8; break;
     case CompType::Register: p.width = 8; break;
     case CompType::Counter: p.width = 8; p.value = 0xff; break;
     case CompType::ShiftRegister: p.width = 1; p.inputs = 4; break;
     case CompType::RAM: case CompType::ROM: p.width = 8; p.sel = 8; break;
+    case CompType::RandomGenerator: p.width = 8; p.value = 1; break; // non-zero seed: repeatable by default
     case CompType::LED: p.color = 0xff3a3aff; break;
     case CompType::SevenSeg: case CompType::HexDisplay: p.color = 0xff3a3aff; break;
     case CompType::LedMatrix: p.inputs = 5; p.width = 7; p.color = 0x3aff5aff; break;
@@ -210,7 +220,8 @@ Layout layout_of(const Component& c, const Project* proj = nullptr) {
         break;
 
     case CompType::And: case CompType::Or: case CompType::Xor:
-    case CompType::Nand: case CompType::Nor: case CompType::Xnor: {
+    case CompType::Nand: case CompType::Nor: case CompType::Xnor:
+    case CompType::OddParity: case CompType::EvenParity: {
         int n = std::clamp<int>(p.inputs, 2, 32);
         out(0, 0, w);
         for (int i = 0; i < n; ++i) in(-4, -(n - 1) + 2 * i, w);
@@ -271,6 +282,10 @@ Layout layout_of(const Component& c, const Project* proj = nullptr) {
         L.body = {{-4, -2}, {0, 2}};
         break;
     case CompType::BitCounter: out(0, 0, clog2(u64(w) + 1)); in(-4, 0, w); L.body = {{-4, -2}, {0, 2}}; break;
+    case CompType::BitFinder: // [index, present, in]
+        out(0, -1, std::max(1, clog2(w)), "index"); out(0, 1, 1, "present"); in(-4, 0, w);
+        L.body = {{-4, -2}, {0, 2}};
+        break;
 
     // Flip-flops: [d1, d2?, clk, Q, nQ, set, reset]
     case CompType::DFF: case CompType::TFF:
@@ -304,6 +319,10 @@ Layout layout_of(const Component& c, const Project* proj = nullptr) {
     case CompType::ROM:
         in(0, 1, p.sel, "A"); out(8, 1, w, "D");
         L.body = {{0, 0}, {8, 6}};
+        break;
+    case CompType::RandomGenerator: // port order Q, clk, en, rst
+        out(4, 1, w, "Q"); in(0, 5, 1, "clk"); in(0, 3, 1, "en"); in(2, 6, 1, "rst");
+        L.body = {{0, 0}, {4, 6}};
         break;
 
     case CompType::LED: in(0, 0, 1); L.body = {{0, -1}, {2, 1}}; break;

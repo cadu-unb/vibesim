@@ -10,13 +10,13 @@ enum class CompType : u8 {
     // Wiring
     PinIn, PinOut, Constant, Clock, Splitter, Tunnel, Probe, PullResistor, Power, Ground, BitExtender,
     // Gates
-    And, Or, Not, Xor, Nand, Nor, Xnor, Buffer, CtrlBuffer, CtrlInverter,
+    And, Or, Not, Xor, Nand, Nor, Xnor, Buffer, CtrlBuffer, CtrlInverter, OddParity, EvenParity,
     // Plexers
     Mux, Demux, Decoder, PriorityEncoder, BitSelector,
     // Arithmetic
-    Adder, Subtractor, Multiplier, Divider, Negator, Comparator, Shifter, BitCounter,
+    Adder, Subtractor, Multiplier, Divider, Negator, Comparator, Shifter, BitCounter, BitFinder,
     // Memory
-    DFF, TFF, JKFF, SRFF, Register, Counter, ShiftRegister, RAM, ROM,
+    DFF, TFF, JKFF, SRFF, Register, Counter, ShiftRegister, RAM, ROM, RandomGenerator,
     // I/O
     Button, LED, SevenSeg, HexDisplay, LedMatrix,
     // Misc
@@ -31,7 +31,7 @@ struct Props {
     u8 width2 = 8;   // bit extender output width / bit selector output width / matrix cols
     u8 mode = 0;     // per-type option (see registry)
     u32 negate = 0;  // gate input negation mask
-    u64 value = 0;   // constant value, pin state, counter max
+    u64 value = 0;   // constant value, pin state, counter max, random generator seed (0 = pick one per run)
     u32 hi = 1, lo = 1;      // clock high/low durations in ticks
     u32 color = 0xff3a3aff;  // LED / text color, 0xRRGGBBAA
     std::string label;

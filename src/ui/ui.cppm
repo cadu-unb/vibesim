@@ -1115,7 +1115,7 @@ std::function<void(Component&)> prop_editor(Workspace& ws, Component& c, bool mu
     if (ti.flags & PF_VALUE) {
         static char buf[24];
         std::snprintf(buf, sizeof buf, "%llx", (unsigned long long)p.value);
-        ImGui::InputText(c.type == CompType::Counter ? "Max value (hex)" : "Value (hex)", buf, sizeof buf, ImGuiInputTextFlags_CharsHexadecimal);
+        ImGui::InputText(c.type == CompType::Counter ? "Max value (hex)" : c.type == CompType::RandomGenerator ? "Seed (hex)" : "Value (hex)", buf, sizeof buf, ImGuiInputTextFlags_CharsHexadecimal);
         if (ImGui::IsItemDeactivatedAfterEdit()) { u64 v = std::strtoull(buf, nullptr, 16); p.value = v; set = [v](Component& k) { k.p.value = v; }; }
     }
     if (ti.flags & PF_CLOCK) {

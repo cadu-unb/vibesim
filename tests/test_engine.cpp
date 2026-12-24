@@ -96,6 +96,78 @@ static void test_gates(bool rt) {
         }
 }
 
+static void test_parity(bool rt) {
+    // full truth table, three 1-bit inputs
+    {
+        TB t;
+        u32 a = t.in("a"), b = t.in("b"), c = t.in("c");
+        u32 oodd = t.out("odd"), oeven = t.out("even");
+        t.gate(CompType::OddParity, {"odd", "a", "b", "c"});
+        t.gate(CompType::EvenParity, {"even", "a", "b", "c"});
+        t.build(rt);
+        for (int v = 0; v < 8; ++v) {
+            t.set(a, v & 1); t.set(b, (v >> 1) & 1); t.set(c, v >> 2);
+            const int ones = std::popcount(unsigned(v));
+            CHECK(t.get(oodd) == Value::known(ones == 1 || ones == 3, 1), "odd parity of {:03b}", v);
+            CHECK(t.get(oeven) == Value::known(ones == 0 || ones == 2, 1), "even parity of {:03b}", v);
+        }
+    }
+    // buses are evaluated bit by bit
+    {
+        TB t;
+        u32 a = t.in("a", 4), b = t.in("b", 4);
+        u32 oodd = t.out("odd", 4), oeven = t.out("even", 4);
+        t.gate(CompType::OddParity, {"odd", "a", "b"}, 4);
+        t.gate(CompType::EvenParity, {"even", "a", "b"}, 4);
+        t.build(rt);
+        t.set(a, 0b1100); t.set(b, 0b1010);
+        CHECK(t.get(oodd) == Value::known(0b0110, 4), "odd parity bus, got {}", format_value(t.get(oodd)));
+        CHECK(t.get(oeven) == Value::known(0b1001, 4), "even parity bus, got {}", format_value(t.get(oeven)));
+    }
+    // a floating input makes the output an error, as in XOR
+    {
+        TB t;
+        u32 a = t.in("a");
+        u32 oodd = t.out("odd"), oeven = t.out("even");
+        t.gate(CompType::OddParity, {"odd", "a", ""});
+        t.gate(CompType::EvenParity, {"even", "a", ""});
+        t.build(rt);
+        t.set(a, 1);
+        CHECK(t.get(oodd).x == 1, "odd parity with a floating input");
+        CHECK(t.get(oeven).x == 1, "even parity with a floating input");
+    }
+}
+
+// Both parity types keep their type and every property through the .vsim text format.
+static void test_parity_file_roundtrip() {
+    Project proj;
+    proj.circuits.push_back({.name = "main"});
+    for (CompType type : {CompType::OddParity, CompType::EvenParity}) {
+        Component k = make_component(type);
+        k.pos = {type == CompType::OddParity ? 10 : 30, 20};
+        k.facing = 1;
+        k.p.width = 4;
+        k.p.inputs = 5;
+        k.p.negate = 0b10010;
+        k.p.label = type == CompType::OddParity ? "odd gate" : "even gate";
+        proj.circuits[0].add(k);
+    }
+    const std::string text = save_project(proj);
+    auto loaded = load_project(text);
+    CHECK(loaded.has_value(), "load failed: {}", loaded ? "" : loaded.error());
+    if (!loaded) return;
+    CHECK(loaded->circuits.size() == 1 && loaded->circuits[0].comps.size() == 2, "two components read back");
+    if (loaded->circuits.size() != 1 || loaded->circuits[0].comps.size() != 2) return;
+    for (int i = 0; i < 2; ++i) {
+        const Component& was = proj.circuits[0].comps[i];
+        const Component& now = loaded->circuits[0].comps[i];
+        CHECK(now.type == was.type, "type of component {}", i);
+        CHECK(now.pos == was.pos && now.facing == was.facing, "position and facing of component {}", i);
+        CHECK(now.p == was.p, "properties of component {}", i);
+    }
+    CHECK(save_project(*loaded) == text, "second save differs");
+}
+
 static void test_ripple_adder(bool rt) {
     // 4-bit ripple-carry adder from gates; A and B are 4-bit pins split into bits.
     TB t;
@@ -333,12 +405,103 @@ static void test_mux_shift_rom(bool rt) {
     CHECK(t.get(rot) == Value::known(0x03, 8), "rotate left, got {}", format_value(t.get(rot)));
 }
 
+// One Bit Finder per mode, all fed by the same 8-bit input.
+static void test_bit_finder(bool rt) {
+    TB t;
+    u32 x = t.in("x", 8);
+    u32 idx[4], pres[4];
+    for (int m = 0; m < 4; ++m) {
+        u32 f = t.add(CompType::BitFinder, [&](Component& k) { k.p.width = 8; k.p.mode = u8(m); });
+        t.tunnel(f, 0, std::format("i{}", m)); t.tunnel(f, 1, std::format("p{}", m)); t.tunnel(f, 2, "x");
+        idx[m] = t.out(std::format("i{}", m), 3);
+        pres[m] = t.out(std::format("p{}", m));
+    }
+    u32 floating = t.add(CompType::BitFinder, [](Component& k) { k.p.width = 8; });
+    t.tunnel(floating, 0, "fi"); t.tunnel(floating, 1, "fp");
+    u32 fi = t.out("fi", 3), fp = t.out("fp");
+    t.build(rt);
+
+    Layout L = layout_of(t.c().comps[floating], &t.proj);
+    CHECK(L.ports.size() == 3 && L.ports[0].width == 3 && L.ports[1].width == 1, "index is 3 bits, present 1 bit, for width 8");
+    CHECK(t.nl->errors.empty(), "{} compile errors", t.nl->errors.size());
+
+    auto expect = [&](int m, u64 in, u64 index, u64 present) {
+        t.set(x, in);
+        CHECK(t.get(idx[m]) == Value::known(index, 3), "mode {} in {:#x}: index {}", m, in, format_value(t.get(idx[m])));
+        CHECK(t.get(pres[m]) == Value::known(present, 1), "mode {} in {:#x}: present {}", m, in, format_value(t.get(pres[m])));
+    };
+    expect(0, 0b00101000, 3, 1); // lowest-order one
+    expect(1, 0b00101000, 5, 1); // highest-order one
+    expect(2, 0b00101000, 0, 1); // lowest-order zero
+    expect(3, 0b00101000, 7, 1); // highest-order zero
+    // searched bit absent
+    expect(0, 0x00, 0, 0);
+    expect(1, 0x00, 0, 0);
+    expect(2, 0xff, 0, 0);
+    expect(3, 0xff, 0, 0);
+    // a floating input puts both outputs in error
+    CHECK(t.get(fi).x == 0b111, "floating input: index {}", format_value(t.get(fi)));
+    CHECK(t.get(fp).x == 1, "floating input: present {}", format_value(t.get(fp)));
+}
+
+// Random Generator: the sequence is recomputed here from the documented formula
+// (48-bit LCG, output = state >> 12), so the engine is checked against the spec, not itself.
+static void test_random_generator(bool rt) {
+    constexpr u64 mul = 0x5DEECE66Dull, mask48 = (1ull << 48) - 1;
+    auto next = [&](u64 s) { return (s * mul + 0xB) & mask48; };
+    auto q_of = [](u64 s) { return (s >> 12) & 0xffffffffull; };
+    const u64 s0 = (1 ^ mul) & mask48;
+
+    TB t;
+    u32 clk = t.in("clk"), en = t.in("en"), rst = t.in("rst");
+    auto rng_cfg = [](Component& x) { x.p.width = 32; x.p.value = 1; };
+    u32 r1 = t.add(CompType::RandomGenerator, rng_cfg);
+    t.tunnel(r1, 0, "q1"); t.tunnel(r1, 1, "clk"); t.tunnel(r1, 2, "en"); t.tunnel(r1, 3, "rst");
+    u32 r2 = t.add(CompType::RandomGenerator, rng_cfg); // same seed, enable and reset left floating
+    t.tunnel(r2, 0, "q2"); t.tunnel(r2, 1, "clk");
+    u32 q1 = t.out("q1", 32), q2 = t.out("q2", 32);
+    t.build(rt);
+    t.set(en, 1);
+
+    auto pulse = [&] { t.set(clk, 1); t.set(clk, 0); };
+    CHECK(t.get(q1) == Value::known(q_of(s0), 32), "before the first edge: {}", format_value(t.get(q1)));
+    u64 s = s0;
+    for (int i = 0; i < 3; ++i) {
+        pulse();
+        s = next(s);
+        CHECK(t.get(q1) == Value::known(q_of(s), 32), "value {}: {}", i + 1, format_value(t.get(q1)));
+        CHECK(t.get(q2) == t.get(q1), "same seed, same value {}: {}", i + 1, format_value(t.get(q2)));
+    }
+    CHECK(q_of(s) != q_of(s0), "sequence moved");
+
+    // enable = 0 holds the value over a clock edge
+    t.set(en, 0);
+    pulse();
+    CHECK(t.get(q1) == Value::known(q_of(s), 32), "enable 0 holds: {}", format_value(t.get(q1)));
+    CHECK(t.get(q2) == Value::known(q_of(next(s)), 32), "floating enable advances: {}", format_value(t.get(q2)));
+    t.set(en, 1);
+
+    // asynchronous reset: back to the initial value with no clock edge
+    t.set(rst, 1);
+    CHECK(t.get(q1) == Value::known(q_of(s0), 32), "reset 1: {}", format_value(t.get(q1)));
+    t.set(rst, 0);
+    pulse();
+    CHECK(t.get(q1) == Value::known(q_of(next(s0)), 32), "restarts after reset: {}", format_value(t.get(q1)));
+
+    // the simulation Reset command (Engine::reset) also restores the initial value
+    pulse();
+    t.eng.reset();
+    t.eng.settle();
+    CHECK(t.get(q1) == Value::known(q_of(s0), 32), "engine reset: {}", format_value(t.get(q1)));
+    CHECK(t.get(q2) == Value::known(q_of(s0), 32), "engine reset, second generator: {}", format_value(t.get(q2)));
+}
+
 int main() {
     struct T { const char* name; std::function<void(bool)> fn; };
     std::vector<T> tests = {
-        {"gates", test_gates}, {"ripple adder (splitters)", test_ripple_adder}, {"arithmetic", test_arith},
+        {"gates", test_gates}, {"parity gates", test_parity}, {"ripple adder (splitters)", test_ripple_adder}, {"arithmetic", test_arith},
         {"dff shift chain", test_dff_shift}, {"counter/ram", test_counter_register_ram}, {"tri-state & pull", test_tristate},
-        {"subcircuits", test_subcircuit}, {"mux/shift/rom", test_mux_shift_rom},
+        {"subcircuits", test_subcircuit}, {"mux/shift/rom", test_mux_shift_rom}, {"bit finder", test_bit_finder}, {"random generator", test_random_generator},
     };
     for (auto& t : tests)
         for (bool rt : {false, true}) {
@@ -346,6 +509,7 @@ int main() {
             t.fn(rt);
             std::println("{} {}{}", g_fail == before ? "ok  " : "FAIL", t.name, rt ? " (after save/load)" : "");
         }
+    { int before = g_fail; test_parity_file_roundtrip(); std::println("{} parity gates file round trip", g_fail == before ? "ok  " : "FAIL"); }
     { int before = g_fail; test_oscillation(); std::println("{} oscillation detection", g_fail == before ? "ok  " : "FAIL"); }
     { int before = g_fail; test_wires(); std::println("{} wire connectivity", g_fail == before ? "ok  " : "FAIL"); }
     std::println("\n{} checks passed, {} failed", g_pass, g_fail);

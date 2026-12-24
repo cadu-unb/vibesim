@@ -138,6 +138,10 @@ constexpr IconPrim kCtrlInverter[] = {triangle(2), bubble(12.4f), control(2)};
 // Outline shared by the "box with a symbol" icons, and a wider one for three-letter labels.
 constexpr IconPrim box() { return rect(1.5f, 2.5f, 14.5f, 13.5f); }
 constexpr IconPrim wide_box() { return rect(0.5f, 3, 15.5f, 13); }
+
+// Parity gates: the count of ones that drives the output high, 2k+1 (odd) or 2k (even).
+constexpr IconPrim kOddParity[] = {wide_box(), text(8, 8, 5.5f, "2k+1")};
+constexpr IconPrim kEvenParity[] = {box(), text(8, 8, 8, "2k")};
 // Chevron pointing right with its tip at (x + 2.5, 8).
 constexpr IconPrim chevron(float x) { return polyline({x, 5.5f, x + 2.5f, 8, x, 10.5f}); }
 
@@ -161,6 +165,7 @@ constexpr IconPrim kNegator[] = {box(), line(3.5f, 8, 7, 8), line(8.5f, 5.5f, 12
 constexpr IconPrim kComparator[] = {box(), polyline({7, 5.5f, 4, 8, 7, 10.5f}), polyline({9, 5.5f, 12, 8, 9, 10.5f})};
 constexpr IconPrim kShifter[] = {box(), line(4, 8, 12, 8), polyline({9, 5, 12, 8, 9, 11})};
 constexpr IconPrim kBitCounter[] = {box(), line(6, 4.5f, 6, 11.5f), line(10, 4.5f, 10, 11.5f), line(4, 6.5f, 12, 6.5f), line(4, 9.5f, 12, 9.5f)};
+constexpr IconPrim kBitFinder[] = {box(), text(8, 8, 9, "?")};
 
 // ---- Memory ----
 constexpr IconPrim kDff[] = {box(), text(8, 8, 9, "D")};
@@ -172,6 +177,9 @@ constexpr IconPrim kCounter[] = {box(), text(8, 8, 8, "+1")};
 constexpr IconPrim kShiftRegister[] = {box(), chevron(3.5f), chevron(6.75f), chevron(10)};
 constexpr IconPrim kRam[] = {wide_box(), text(8, 8, 6.5f, "RAM")};
 constexpr IconPrim kRom[] = {wide_box(), text(8, 8, 6.5f, "ROM")};
+// a die showing five
+constexpr IconPrim kRandomGenerator[] = {rect(2.5f, 2.5f, 13.5f, 13.5f, 2), circle(5.5f, 5.5f, 1, true), circle(10.5f, 5.5f, 1, true), circle(8, 8, 1, true),
+                                        circle(5.5f, 10.5f, 1, true), circle(10.5f, 10.5f, 1, true)};
 
 // ---- I/O ----
 constexpr IconPrim kButton[] = {rect(2, 2, 14, 14, 3), rect(5.5f, 5.5f, 10.5f, 10.5f)};
@@ -192,10 +200,10 @@ constexpr IconPrim kText[] = {text(8, 8, 14, "A")};
 // Icon of every component type, indexed by CompType: keep the enum's order.
 constexpr std::span<const IconPrim> kIcons[] = {
     kPinIn, kPinOut, kConstant, kClock, kSplitter, kTunnel, kProbe, kPullResistor, kPower, kGround, kBitExtender,
-    kAnd, kOr, kNot, kXor, kNand, kNor, kXnor, kBuffer, kCtrlBuffer, kCtrlInverter,
+    kAnd, kOr, kNot, kXor, kNand, kNor, kXnor, kBuffer, kCtrlBuffer, kCtrlInverter, kOddParity, kEvenParity,
     kMux, kDemux, kDecoder, kPriorityEncoder, kBitSelector,
-    kAdder, kSubtractor, kMultiplier, kDivider, kNegator, kComparator, kShifter, kBitCounter,
-    kDff, kTff, kJkff, kSrff, kRegister, kCounter, kShiftRegister, kRam, kRom,
+    kAdder, kSubtractor, kMultiplier, kDivider, kNegator, kComparator, kShifter, kBitCounter, kBitFinder,
+    kDff, kTff, kJkff, kSrff, kRegister, kCounter, kShiftRegister, kRam, kRom, kRandomGenerator,
     kButton, kLed, kSevenSeg, kHexDisplay, kLedMatrix,
     kSubCircuit, kText,
 };
