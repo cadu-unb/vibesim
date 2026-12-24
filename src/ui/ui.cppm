@@ -28,12 +28,17 @@ const unsigned char mono[] = {
 
 export namespace vs {
 
-enum class Request { New, Open, Save, SaveAs, ExportPng, Quit, LoadMemory, SaveMemory };
+enum class Request { New, Open, Save, SaveAs, ExportPng, Quit, LoadMemory, SaveMemory, Minimize, Maximize };
 
 struct TraceRow {
     std::string name;
     u32 port;  // global SimPort index
     u8 width;
+};
+
+// Screen rectangle (window pixels) of a named click target, see Workspace::targets.
+struct TargetRect {
+    ImVec2 min, max;
 };
 
 struct Workspace {
@@ -74,13 +79,31 @@ struct Workspace {
     bool rename_open = false;
     int rename_index = -1;
     char rename_buf[64] = {};
+    bool about_open = false; // Help > About... was picked; the dialog opens on this frame
 
     std::vector<Request> requests;
     ImVec2 canvas_min{}, canvas_max{};
     bool first_frame = true;
     bool fit_request = true;
     int fit_frames = 3; // re-fit during the first frames while the dock layout settles
+
+    // Click targets by name ("tool.wire", "palette.AND", ...) drawn in the last frame, so UI
+    // scripts can click widgets without pixel coordinates (`uiclick @name`). Rebuilt by
+    // draw_ui every frame; only what is on screen is in it.
+    std::unordered_map<std::string, TargetRect> targets;
 };
+
+// Register the screen rectangle `min`..`max` as the click target `name` for this frame.
+void mark_target(Workspace& ws, std::string name, ImVec2 min, ImVec2 max) {
+    ws.targets.insert_or_assign(std::move(name), TargetRect{min, max});
+}
+
+// Register the last ImGui item drawn as the click target `name` for this frame.
+// Call it right after the item. An item scrolled out of view is not registered, so a
+// script gets "unknown target" instead of a click that lands on something else.
+void mark_target(Workspace& ws, std::string name) {
+    if (ImGui::IsItemVisible()) mark_target(ws, std::move(name), ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+}
 
 struct UiColors {
     ImU32 sel, hover, ghost, text, text_dim, err, val[7], led_off, seg_off, accent;
@@ -434,6 +457,9 @@ void draw_component_overlay(Workspace& ws, const View& v, u32 ci, const Componen
                    std::format("{} x {}", 1ull << c.p.sel, c.p.width));
         break;
     }
+    case CompType::OddParity: case CompType::EvenParity: // gates, so not `boxy`, but drawn as a labelled box
+        text_world(v, g_font_bold, 1.1f, center, 0.5f, 0.5f, g_col.text_dim, info(c.type).icon);
+        break;
     default:
         if (boxy && c.type != CompType::Clock && c.type != CompType::PinIn && c.type != CompType::PinOut && c.type != CompType::SevenSeg &&
             c.type != CompType::HexDisplay && c.type != CompType::LedMatrix && c.type != CompType::Button)
@@ -638,8 +664,9 @@ void zoom_control(Workspace& ws, const ZoomControlLayout& l, bool canvas_hovered
     const float rounding = ImGui::GetStyle().FrameRounding;
     // The control is hit-tested by hand instead of using ImGui buttons: the canvas
     // InvisibleButton covers this area and would win the hover.
-    auto button = [&](float x, float w, bool enabled, const char* tip) {
+    auto button = [&](const char* target, float x, float w, bool enabled, const char* tip) {
         const ImVec2 a{x, l.min.y}, b{x + w, l.max.y};
+        mark_target(ws, target, a, b);
         const bool hov = canvas_hovered && ImGui::IsMouseHoveringRect(a, b);
         const ImGuiCol bg = !(hov && enabled) ? ImGuiCol_Button
                           : ImGui::IsMouseDown(ImGuiMouseButton_Left) ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered;
@@ -657,13 +684,13 @@ void zoom_control(Workspace& ws, const ZoomControlLayout& l, bool canvas_hovered
 
     double target = 0; // percent; 0 = no click
     const float x_text = l.min.x + l.btn_w + l.gap, x_plus = x_text + l.text_w + l.gap;
-    if (button(l.min.x, l.btn_w, lower > 0, "Zoom out")) target = lower;
+    if (button("zoom.out", l.min.x, l.btn_w, lower > 0, "Zoom out")) target = lower;
     glyph(l.min.x, lower > 0, false);
-    if (button(x_text, l.text_w, true, "Reset zoom to 100%")) target = 100;
+    if (button("zoom.label", x_text, l.text_w, true, "Reset zoom to 100%")) target = 100;
     const auto s = std::format("{:.0f}%", pct);
     const ImVec2 ts = ImGui::CalcTextSize(s.c_str());
     dl->AddText({x_text + (l.text_w - ts.x) / 2, (l.min.y + l.max.y - ts.y) / 2}, ImGui::GetColorU32(ImGuiCol_Text), s.c_str());
-    if (button(x_plus, l.btn_w, upper > 0, "Zoom in")) target = upper;
+    if (button("zoom.in", x_plus, l.btn_w, upper > 0, "Zoom in")) target = upper;
     glyph(x_plus, upper > 0, true);
 
     if (target > 0) {
@@ -942,6 +969,7 @@ void palette_window(Workspace& ws) {
             ImGui::Indent(6);
             ImVec2 p = ImGui::GetCursorScreenPos();
             if (ImGui::Selectable("##item", selected, ImGuiSelectableFlags_SpanAllColumns, {0, ImGui::GetFrameHeight() - 4})) ed.begin_place(CompType(t));
+            mark_target(ws, std::format("palette.{}", ti.name));
             ImGui::SameLine();
             ImGui::SetCursorScreenPos(p);
             palette_item_label(ws, p, CompType(t), ti.name);
@@ -976,24 +1004,41 @@ void palette_window(Workspace& ws) {
     ImGui::End();
 }
 
+// Add an empty circuit named with the first free `circuitN` and show it.
+void add_numbered_circuit(Editor& ed) {
+    int n = 1;
+    while (ed.proj.find(std::format("circuit{}", n)) >= 0) ++n;
+    ed.add_circuit(std::format("circuit{}", n));
+}
+
+// Make the viewed circuit the project's main circuit.
+void set_view_as_main(Editor& ed) {
+    ed.checkpoint();
+    ed.proj.main = ed.view;
+    ed.view_path.clear();
+    ed.touch();
+}
+
 void circuits_window(Workspace& ws) {
     ImGui::Begin("Circuits");
     Editor& ed = ws.ed;
-    if (ImGui::Button("+ Add")) {
-        int n = 1;
-        while (ed.proj.find(std::format("circuit{}", n)) >= 0) ++n;
-        ed.add_circuit(std::format("circuit{}", n));
-    }
+    const bool add = ImGui::Button("+ Add");
+    mark_target(ws, "circuits.add");
+    if (add) add_numbered_circuit(ed);
     ImGui::SameLine();
     ImGui::BeginDisabled(ed.view == ed.proj.main);
-    if (ImGui::Button("Set as main")) { ed.checkpoint(); ed.proj.main = ed.view; ed.view_path.clear(); ed.touch(); }
+    const bool set_main = ImGui::Button("Set as main");
+    mark_target(ws, "circuits.setmain");
+    if (set_main) set_view_as_main(ed);
     ImGui::EndDisabled();
     ImGui::Separator();
     for (int i = 0; i < int(ed.proj.circuits.size()); ++i) {
         ImGui::PushID(i);
         auto& c = ed.proj.circuits[i];
         std::string label = std::format("{}{}  ", i == ed.proj.main ? "▶ " : "   ", c.name);
-        if (ImGui::Selectable(label.c_str(), i == ed.view)) ed.set_view(i);
+        const bool picked = ImGui::Selectable(label.c_str(), i == ed.view);
+        mark_target(ws, std::format("circuit.{}", c.name));
+        if (picked) ed.set_view(i);
         const bool ctx = ImGui::BeginPopupContextItem("circuit_ctx");
         if (ctx) {
             if (ImGui::MenuItem("Rename...")) {
@@ -1360,9 +1405,12 @@ void timing_window(Workspace& ws) {
 // ---------------------------------------------------------------------------
 // menus, toolbar, status
 
-bool tool_button(const char* label, bool on, const char* tip, ImVec2 size = {0, 0}) {
+// Draw a toolbar button, highlighted when `on`, and register it as the click target `target`
+// (the label can change, as in Run / Pause; the target name does not).
+bool tool_button(Workspace& ws, const char* target, const char* label, bool on, const char* tip, ImVec2 size = {0, 0}) {
     if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
     bool r = ImGui::Button(label, size);
+    mark_target(ws, target);
     if (on) ImGui::PopStyleColor();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip);
     return r;
@@ -1386,10 +1434,47 @@ std::string freq_label(double f) {
     return std::format("{:g} Hz", f);
 }
 
+// Begin a top-level menu of the menu bar and register its title as the click target
+// `menu.<label>`. The rectangle is computed before BeginMenu: once the menu is open, the
+// last ImGui item is its popup window, not the title.
+bool bar_menu(Workspace& ws, const char* label) {
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    mark_target(ws, std::format("menu.{}", label), p,
+                {p.x + ImGui::CalcTextSize(label).x + ImGui::GetStyle().ItemSpacing.x, p.y + ImGui::GetFontSize()});
+    return ImGui::BeginMenu(label);
+}
+
+// Draw an item of the top-level menu `menu` and register it as the click target
+// `menu.<menu>.<label>`. Returns true when the item was picked.
+bool bar_item(Workspace& ws, const char* menu, const char* label, const char* shortcut = nullptr, bool enabled = true) {
+    const bool picked = ImGui::MenuItem(label, shortcut, false, enabled);
+    mark_target(ws, std::format("menu.{}.{}", menu, label));
+    return picked;
+}
+
+// Draw the modal `About VibeSim` dialog, opening it when Help > About... was picked.
+// Call it in the host window, outside the menu bar: a popup opened inside a menu would
+// belong to that menu's ID stack and close with it.
+void about_dialog(Workspace& ws) {
+    if (ws.about_open) { ImGui::OpenPopup("About VibeSim"); ws.about_open = false; }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
+    if (!ImGui::BeginPopupModal("About VibeSim", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    ImGui::PushFont(g_font_bold);
+    ImGui::TextUnformatted("VibeSim");
+    ImGui::PopFont();
+    ImGui::TextUnformatted("A Logisim-style digital logic simulator");
+    ImGui::TextUnformatted("https://github.com/cadu-unb/vibesim");
+    ImGui::Spacing();
+    const bool ok = ImGui::Button("OK");
+    mark_target(ws, "about.ok");
+    if (ok) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
+
 void menu_bar(Workspace& ws) {
     Editor& ed = ws.ed;
     if (!ImGui::BeginMenuBar()) return;
-    if (ImGui::BeginMenu("File")) {
+    if (bar_menu(ws, "File")) {
         if (ImGui::MenuItem("New", "Ctrl+N")) ws.requests.push_back(Request::New);
         if (ImGui::MenuItem("Open...", "Ctrl+O")) ws.requests.push_back(Request::Open);
         if (ImGui::MenuItem("Save", "Ctrl+S")) ws.requests.push_back(Request::Save);
@@ -1400,7 +1485,7 @@ void menu_bar(Workspace& ws) {
         if (ImGui::MenuItem("Quit", "Ctrl+Q")) ws.requests.push_back(Request::Quit);
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("Edit")) {
+    if (bar_menu(ws, "Edit")) {
         if (ImGui::MenuItem("Undo", "Ctrl+Z", false, ed.can_undo())) ed.undo();
         if (ImGui::MenuItem("Redo", "Ctrl+Y", false, ed.can_redo())) ed.redo();
         ImGui::Separator();
@@ -1417,7 +1502,36 @@ void menu_bar(Workspace& ws) {
         if (ImGui::MenuItem(ed.sel.comps.size() >= 2 ? "Auto-arrange selection" : "Auto-arrange circuit", "Ctrl+Shift+L")) { ed.arrange(); ws.fit_request = ed.sel.comps.size() < 2; }
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("Simulate")) {
+    if (bar_menu(ws, "Project")) {
+        const int n = int(ed.proj.circuits.size());
+        if (bar_item(ws, "Project", "Add Circuit...")) {
+            add_numbered_circuit(ed);
+            ws.rename_open = true; ws.rename_index = ed.view;
+            std::snprintf(ws.rename_buf, sizeof ws.rename_buf, "%s", ed.proj.circuits[ed.view].name.c_str());
+        }
+        // Logisim items VibeSim has no function for yet stay in their Logisim position,
+        // disabled, in this menu and in Window and Help.
+        if (ImGui::BeginMenu("Load Library", false)) ImGui::EndMenu();
+        ImGui::MenuItem("Unload Libraries...", nullptr, false, false);
+        ImGui::Separator();
+        if (bar_item(ws, "Project", "Move Circuit Up", nullptr, ed.view > 0)) ed.move_circuit(ed.view, -1);
+        if (bar_item(ws, "Project", "Move Circuit Down", nullptr, ed.view < n - 1)) ed.move_circuit(ed.view, +1);
+        if (bar_item(ws, "Project", "Set As Main Circuit", nullptr, ed.view != ed.proj.main)) set_view_as_main(ed);
+        if (bar_item(ws, "Project", "Remove Circuit", nullptr, n > 1)) ed.delete_circuit(ed.view);
+        ImGui::MenuItem("Revert to Default Appearance", nullptr, false, false);
+        ImGui::Separator();
+        ImGui::MenuItem("View Toolbox", nullptr, false, false);
+        ImGui::MenuItem("View Simulation Tree", nullptr, false, false);
+        ImGui::MenuItem("Edit Circuit Layout", nullptr, false, false);
+        ImGui::MenuItem("Edit Circuit Appearance", nullptr, false, false);
+        ImGui::Separator();
+        ImGui::MenuItem("Analyze Circuit", nullptr, false, false);
+        ImGui::MenuItem("Get Circuit Statistics", nullptr, false, false);
+        ImGui::Separator();
+        ImGui::MenuItem("Options...", nullptr, false, false);
+        ImGui::EndMenu();
+    }
+    if (bar_menu(ws, "Simulate")) {
         if (ImGui::MenuItem(ws.running ? "Pause clock" : "Run clock", "Ctrl+K")) set_running(ws, !ws.running);
         if (ImGui::MenuItem("Tick once", "Ctrl+T")) ws.sim.send({.kind = SimCommand::Tick, .a = 1});
         if (ImGui::MenuItem("Full cycle", "Ctrl+Shift+T")) ws.sim.send({.kind = SimCommand::Tick, .a = 2});
@@ -1430,7 +1544,31 @@ void menu_bar(Workspace& ws) {
         }
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("View")) {
+    if (bar_menu(ws, "Window")) {
+        if (bar_item(ws, "Window", "Minimize", "Ctrl+M")) ws.requests.push_back(Request::Minimize);
+        if (bar_item(ws, "Window", "Maximize")) ws.requests.push_back(Request::Maximize);
+        if (bar_item(ws, "Window", "Close", "Ctrl+W")) ws.requests.push_back(Request::Quit);
+        ImGui::Separator();
+        ImGui::MenuItem("Combinational Analysis", nullptr, false, false);
+        ImGui::MenuItem("Preferences", nullptr, false, false);
+        ImGui::Separator();
+        // The list of open project windows: there is only one, so it is always the selected
+        // entry and picking it does nothing.
+        const auto slash = ed.path.find_last_of('/');
+        const std::string project = ed.path.empty() ? "Untitled" : ed.path.substr(slash == std::string::npos ? 0 : slash + 1);
+        ImGui::MenuItem((project + "##project").c_str(), nullptr, true);
+        mark_target(ws, "menu.Window.project");
+        ImGui::EndMenu();
+    }
+    if (bar_menu(ws, "Help")) {
+        ImGui::MenuItem("Tutorial", nullptr, false, false);
+        ImGui::MenuItem("User's Guide", nullptr, false, false);
+        ImGui::MenuItem("Library Reference", nullptr, false, false);
+        ImGui::Separator();
+        if (bar_item(ws, "Help", "About...")) ws.about_open = true;
+        ImGui::EndMenu();
+    }
+    if (bar_menu(ws, "View")) {
         if (ImGui::MenuItem("Dark theme", nullptr, ws.dark)) { ws.dark = !ws.dark; apply_theme(ws.dark, ws.ui_scale); ws.scene_dirty = true; }
         ImGui::MenuItem("Grid", "G", &ws.grid);
         ImGui::MenuItem("Smart wire routing", nullptr, &ws.ed.smart_wires);
@@ -1448,23 +1586,24 @@ void menu_bar(Workspace& ws) {
         ImGui::EndMenu();
     }
     ImGui::EndMenuBar();
+    about_dialog(ws);
 }
 
 void toolbar(Workspace& ws) {
     Editor& ed = ws.ed;
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {10, 5});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {4, 4});
-    if (tool_button("Select", ed.tool == Tool::Select, "Select, move, draw wires from pins or wires, click inputs to toggle (1)")) ed.select_tool(Tool::Select);
+    if (tool_button(ws, "tool.select", "Select", ed.tool == Tool::Select, "Select, move, draw wires from pins or wires, click inputs to toggle (1)")) ed.select_tool(Tool::Select);
     ImGui::SameLine();
-    if (tool_button("Wire", ed.tool == Tool::Wire, "Draw wires from anywhere (2)")) ed.select_tool(Tool::Wire);
+    if (tool_button(ws, "tool.wire", "Wire", ed.tool == Tool::Wire, "Draw wires from anywhere (2)")) ed.select_tool(Tool::Wire);
     ImGui::SameLine();
-    if (tool_button("Poke", ed.tool == Tool::Poke, "Poke: toggle inputs, press buttons, open memories (3)")) ed.select_tool(Tool::Poke);
+    if (tool_button(ws, "tool.poke", "Poke", ed.tool == Tool::Poke, "Poke: toggle inputs, press buttons, open memories (3)")) ed.select_tool(Tool::Poke);
     ImGui::SameLine(0, 18);
-    if (tool_button(ws.running ? "Pause" : "Run", ws.running, "Run / pause the clock (Ctrl+K)", {70, 0})) set_running(ws, !ws.running);
+    if (tool_button(ws, "tool.run", ws.running ? "Pause" : "Run", ws.running, "Run / pause the clock (Ctrl+K)", {70, 0})) set_running(ws, !ws.running);
     ImGui::SameLine();
-    if (tool_button("Tick", false, "Advance clocks by one tick (Ctrl+T)")) ws.sim.send({.kind = SimCommand::Tick, .a = 1});
+    if (tool_button(ws, "tool.tick", "Tick", false, "Advance clocks by one tick (Ctrl+T)")) ws.sim.send({.kind = SimCommand::Tick, .a = 1});
     ImGui::SameLine();
-    if (tool_button("Reset", false, "Reset simulation state (Ctrl+R)")) ws.sim.send({.kind = SimCommand::Reset});
+    if (tool_button(ws, "tool.reset", "Reset", false, "Reset simulation state (Ctrl+R)")) ws.sim.send({.kind = SimCommand::Reset});
     ImGui::SameLine();
     ImGui::SetNextItemWidth(110);
     if (ImGui::BeginCombo("##freq", freq_label(ws.freq).c_str())) {
@@ -1473,21 +1612,21 @@ void toolbar(Workspace& ws) {
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Tick frequency (each tick toggles 1:1 clocks)");
     ImGui::SameLine(0, 18);
-    if (tool_button("Undo", false, "Ctrl+Z")) ed.undo();
+    if (tool_button(ws, "tool.undo", "Undo", false, "Ctrl+Z")) ed.undo();
     ImGui::SameLine();
-    if (tool_button("Redo", false, "Ctrl+Y")) ed.redo();
+    if (tool_button(ws, "tool.redo", "Redo", false, "Ctrl+Y")) ed.redo();
     ImGui::SameLine();
-    if (tool_button("Rotate", false, "R")) ed.rotate_selection();
+    if (tool_button(ws, "tool.rotate", "Rotate", false, "R")) ed.rotate_selection();
     ImGui::SameLine();
-    if (tool_button("Tidy", false, "Re-route wiring cleanly: the selected nets, or every net if nothing is selected (Ctrl+L)")) ed.tidy_wires();
+    if (tool_button(ws, "tool.tidy", "Tidy", false, "Re-route wiring cleanly: the selected nets, or every net if nothing is selected (Ctrl+L)")) ed.tidy_wires();
     ImGui::SameLine();
-    if (tool_button("Arrange", false, "Auto-arrange components left-to-right by signal flow and re-route their wires: "
+    if (tool_button(ws, "tool.arrange", "Arrange", false, "Auto-arrange components left-to-right by signal flow and re-route their wires: "
                                       "the selection (2+ parts) or the whole circuit (Ctrl+Shift+L)")) {
         ws.fit_request = ed.sel.comps.size() < 2;
         ed.arrange();
     }
     ImGui::SameLine();
-    if (tool_button("Fit", false, "Zoom to fit (F)")) ws.fit_request = true;
+    if (tool_button(ws, "tool.fit", "Fit", false, "Zoom to fit (F)")) ws.fit_request = true;
     ImGui::PopStyleVar(2);
 }
 
@@ -1553,7 +1692,8 @@ void shortcuts(Workspace& ws) {
     if (chord(ImGuiMod_Ctrl | ImGuiKey_O)) ws.requests.push_back(Request::Open);
     if (chord(ImGuiMod_Ctrl | ImGuiKey_S)) ws.requests.push_back(Request::Save);
     if (chord(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S)) ws.requests.push_back(Request::SaveAs);
-    if (chord(ImGuiMod_Ctrl | ImGuiKey_Q)) ws.requests.push_back(Request::Quit);
+    if (chord(ImGuiMod_Ctrl | ImGuiKey_Q) || chord(ImGuiMod_Ctrl | ImGuiKey_W)) ws.requests.push_back(Request::Quit);
+    if (chord(ImGuiMod_Ctrl | ImGuiKey_M)) ws.requests.push_back(Request::Minimize);
     if (chord(ImGuiMod_Ctrl | ImGuiKey_Z)) ed.undo();
     if (chord(ImGuiMod_Ctrl | ImGuiKey_Y) || chord(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z)) ed.redo();
     if (chord(ImGuiMod_Ctrl | ImGuiKey_C) && !ed.sel.empty()) ImGui::SetClipboardText(ed.copy_text().c_str());
@@ -1615,6 +1755,7 @@ void default_layout(ImGuiID dock) {
 export namespace vs {
 
 void draw_ui(Workspace& ws) {
+    ws.targets.clear();
     shortcuts(ws);
 
     const ImGuiViewport* vp = ImGui::GetMainViewport();

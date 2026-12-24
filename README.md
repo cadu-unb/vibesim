@@ -38,7 +38,8 @@ make asan     # tests under AddressSanitizer + UBSan
 Screenshot / automation flags (used for testing): `--screenshot out.png [--frames N] [--size WxH]
 [--hidden] [--zoom Z --center x,y] [--run --freq HZ] [--script file] [--stats] [--scale S] [--icon-sheet]`.
 Scripts drive the UI one command per frame: `move/click/dblclick X Y` (world coords),
-`uiclick PX PY` (window pixels, reaches panels and the toolbar), `down`, `up`, `wait N`,
+`uiclick PX PY` (window pixels, reaches panels and the toolbar), `uiclick @name` (a named
+widget, e.g. `@tool.wire`, `@palette.AND`, `@circuit.half adder`, `@zoom.in`), `down`, `up`, `wait N`,
 `key K`, `place TYPE`, `scroll DX DY` (touchpad), `wheel DY` (mouse), `pinch SCALE`, `tidy`, `arrange`.
 
 ### Editing
@@ -69,8 +70,8 @@ Pins, probes and clocks of the main circuit are recorded in the **Timing** panel
 
 - **Wiring**: input/output pin, constant, clock, splitter (bidirectional, any bit mapping), tunnel, probe,
   pull resistor, power, ground, bit extender
-- **Gates**: AND, OR, NOT, XOR, NAND, NOR, XNOR (2–32 inputs, bus-wide, input negation), buffer,
-  controlled buffer/inverter (tri-state)
+- **Gates**: AND, OR, NOT, XOR, NAND, NOR, XNOR, odd parity, even parity (2–32 inputs, bus-wide, input
+  negation), buffer, controlled buffer/inverter (tri-state)
 - **Plexers**: multiplexer, demultiplexer, decoder, priority encoder, bit selector
 - **Arithmetic**: adder, subtractor, multiplier, divider, negator, comparator (signed/unsigned), shifter
   (logical/arithmetic/rotate), bit counter
